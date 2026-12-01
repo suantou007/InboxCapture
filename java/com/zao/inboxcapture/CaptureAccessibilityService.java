@@ -3,6 +3,7 @@ package com.zao.inboxcapture;
 import android.accessibilityservice.AccessibilityService;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -236,6 +237,12 @@ public class CaptureAccessibilityService extends AccessibilityService {
         } finally {
             root.recycle();
         }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        PopupController.onConfigurationChanged(config);
     }
 
     @Override

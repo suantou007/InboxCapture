@@ -2,6 +2,7 @@ package com.zao.inboxcapture;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Outline;
@@ -37,6 +38,7 @@ import java.io.InputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.Consumer;
 
 /** 悬浮窗：瓷白无内框底部贴片（#FAF9F6），圆角截图 + 平台小圆点 + 珊瑚橙全圆角胶囊按钮。 */
 public final class PopupController {
@@ -49,11 +51,16 @@ public final class PopupController {
     private static long dismissedAt;
     private static CapturedShot currentShot;
     private static EditText currentPrompt;
+    private static Consumer<Configuration> currentLayout;
     private static boolean busy;
     private static Future<?> thumbTask;
     private static final long SUPPRESS_SAME_CLIP_MS = 10_000L;
 
     private PopupController() {}
+
+    static void onConfigurationChanged(Configuration config) {
+        if (currentLayout != null) currentLayout.accept(config);
+    }
 
     static boolean blocksClipboardProbe() {
         return currentView != null && (busy || currentView.hasWindowFocus() || currentShot != null
@@ -91,9 +98,6 @@ public final class PopupController {
 
         final LinearLayout card = new LinearLayout(app);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(UiKit.dp(app, 22), UiKit.dp(app, 4),
-                UiKit.dp(app, 22), UiKit.dp(app, 20));
-        card.setBackground(UiKit.roundRect(app, 0xFFFAF9F6, 36));
         UiKit.applySoftShadow(card, 22, 0x45000000);
         card.setFocusableInTouchMode(true);
 
@@ -179,7 +183,7 @@ public final class PopupController {
         prompt.setHintTextColor(UiKit.PAPER_SECOND);
         prompt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         prompt.setMaxLines(3);
-        prompt.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        prompt.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
         prompt.setPadding(UiKit.dp(app, 14), UiKit.dp(app, 9), UiKit.dp(app, 14), UiKit.dp(app, 9));
         prompt.setMinHeight(UiKit.dp(app, 46));
         prompt.setBackground(UiKit.roundRectBordered(app, UiKit.PAPER_SHEET, 14, UiKit.PAPER_DIVIDER, 1));
@@ -219,13 +223,13 @@ public final class PopupController {
         row.addView(ignore, ignoreLp);
 
         final TextView save = UiKit.makePrimaryPill(app, "收纳到 test");
-        save.setMinHeight(UiKit.dp(app, 52));
-        save.setTextSize(15);
-        row.addView(save, new LinearLayout.LayoutParams(0, UiKit.dp(app, 52), 1f));
+        save.setSingleLine(true);
+        save.setEllipsize(TextUtils.TruncateAt.END);
+        final LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(0, UiKit.dp(app, 52), 1f);
+        row.addView(save, saveLp);
         card.addView(row, rowLp);
 
         final FrameLayout wrapper = new FrameLayout(app);
-        wrapper.setPadding(UiKit.dp(app, 12), 0, UiKit.dp(app, 12), UiKit.dp(app, 14));
         wrapper.setFocusableInTouchMode(true);
         wrapper.addView(card, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -242,10 +246,63 @@ public final class PopupController {
                 PixelFormat.TRANSLUCENT);
         params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
-        params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        params.y = UiKit.dp(app, 14);
         params.setTitle("收纳灵感");
 
+        // Reflow the same editor on rotation so its text, selection and pending screenshot survive.
+        final Consumer<Configuration> layout = config -> {
+            boolean compact = config.orientation == Configuration.ORIENTATION_LANDSCAPE;
+            if (compact && save.getParent() == row) {
+                row.removeView(ignore);
+                row.removeView(save);
+                body.addView(ignore, new LinearLayout.LayoutParams(-2, UiKit.dp(app, 44)));
+                LinearLayout.LayoutParams compactSave = new LinearLayout.LayoutParams(-2, UiKit.dp(app, 44));
+                compactSave.leftMargin = UiKit.dp(app, 6);
+                promptRow.addView(save, compactSave);
+            } else if (!compact && save.getParent() != row) {
+                body.removeView(ignore);
+                promptRow.removeView(save);
+                row.addView(ignore, ignoreLp);
+                row.addView(save, saveLp);
+            }
+            handleArea.setVisibility(compact ? View.GONE : View.VISIBLE);
+            row.setVisibility(compact ? View.GONE : View.VISIBLE);
+            int side = UiKit.dp(app, compact ? 10 : 22);
+            card.setPadding(side, UiKit.dp(app, 4), side, UiKit.dp(app, compact ? 8 : 20));
+            card.setBackground(UiKit.roundRect(app, 0xFFFAF9F6, compact ? 18 : 36));
+            int gutter = UiKit.dp(app, compact ? 4 : 12);
+            wrapper.setPadding(gutter, 0, gutter, UiKit.dp(app, compact ? 4 : 14));
+            thumbLp.width = UiKit.dp(app, compact ? 33 : 66);
+            thumbLp.height = UiKit.dp(app, compact ? 36 : 86);
+            thumbLp.rightMargin = UiKit.dp(app, compact ? 6 : 16);
+            thumb.setLayoutParams(thumbLp);
+            preview.setMaxLines(compact ? 1 : 2);
+            preview.setTextSize(compact ? 14 : 16);
+            prevLp.topMargin = UiKit.dp(app, compact ? 0 : 6);
+            preview.setLayoutParams(prevLp);
+            promptLp.topMargin = UiKit.dp(app, compact ? 2 : 14);
+            promptRow.setLayoutParams(promptLp);
+            prompt.setMaxLines(compact ? 1 : 3);
+            prompt.setMinHeight(UiKit.dp(app, compact ? 44 : 46));
+            int buttonSize = UiKit.dp(app, compact ? 44 : 48);
+            cameraLp.width = buttonSize;
+            cameraLp.height = buttonSize;
+            cameraLp.leftMargin = UiKit.dp(app, compact ? 4 : 8);
+            camera.setLayoutParams(cameraLp);
+            int ignoreSide = UiKit.dp(app, compact ? 8 : 20);
+            int ignoreTop = UiKit.dp(app, compact ? 0 : 14);
+            ignore.setPadding(ignoreSide, ignoreTop, ignoreSide, ignoreTop);
+            save.setMinHeight(UiKit.dp(app, compact ? 44 : 52));
+            save.setTextSize(compact ? 14 : 15);
+            int buttonPad = UiKit.dp(app, compact ? 10 : 0);
+            save.setPadding(buttonPad, 0, buttonPad, 0);
+            params.width = compact ? UiKit.dp(app, Math.min(312, Math.max(1, config.screenWidthDp - 16)))
+                    : WindowManager.LayoutParams.MATCH_PARENT;
+            params.gravity = compact ? Gravity.TOP | Gravity.END : Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            params.x = UiKit.dp(app, compact ? 6 : 0);
+            params.y = UiKit.dp(app, compact ? 8 : 14);
+            if (wrapper.isAttachedToWindow()) wm.updateViewLayout(wrapper, params);
+        };
+        layout.accept(app.getResources().getConfiguration());
         try {
             wm.addView(wrapper, params);
         } catch (Exception exc) {
@@ -256,11 +313,12 @@ public final class PopupController {
         currentWm = wm;
         currentHash = clipHash(text);
         currentPrompt = prompt;
+        currentLayout = layout;
         wrapper.requestFocus();
         card.requestFocus();
 
         // Spring entrance
-        card.setTranslationY(UiKit.dp(app, 86));
+        card.setTranslationY(UiKit.dp(app, params.width == WindowManager.LayoutParams.MATCH_PARENT ? 86 : -8));
         card.setAlpha(0f);
         card.animate().translationY(0f).alpha(1f).setDuration(300)
                 .setInterpolator(new OvershootInterpolator(0.8f)).start();
@@ -588,6 +646,7 @@ public final class PopupController {
         currentWm = null;
         currentHash = null;
         currentPrompt = null;
+        currentLayout = null;
         busy = false;
         ShotStore.delete(currentShot);
         currentShot = null;
