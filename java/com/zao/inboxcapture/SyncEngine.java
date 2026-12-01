@@ -6,6 +6,7 @@ import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
 import android.util.Base64;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -25,7 +26,10 @@ import java.nio.file.StandardCopyOption;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -36,15 +40,18 @@ import javax.xml.transform.stream.StreamResult;
 /** Owns the app-private Syncthing process. Only the service starts and stops it. */
 final class SyncEngine {
     private static Process child;
-    private static SyncWifi wifi;
-    // Empty until an authenticated LAN handshake or previously accepted share proves the peer.
-    private static String remotePeer = "";
+    private static Set<String> activePeers = Collections.emptySet();
+    private static final Object trustLock = new Object();
     private static volatile String apiKey = "";
     private static volatile String failure = "";
 
     private SyncEngine() {}
 
     static String failure() { return failure; }
+    static String deviceId(Context context) { return pairing(context).getString("localID",""); }
+    static void rememberId(Context context, String id) {
+        if (!id.isEmpty() && !id.equals(deviceId(context))) pairing(context).edit().putString("localID",id).apply();
+    }
     static void setStartDenied() { failure = "系统暂未允许启动同步，请重新打开连接电脑"; }
 
     private static File home(Context context) {
@@ -59,34 +66,87 @@ final class SyncEngine {
         return context.getSharedPreferences("computer_pairing", Context.MODE_PRIVATE);
     }
 
-    static boolean wasConfirmed(Context context, String peer) {
-        return !peer.isEmpty() && peer.equals(pairing(context).getString("confirmedPeer", ""));
+    private static Set<String> confirmed(Context context) {
+        synchronized (trustLock) {
+            SharedPreferences p = pairing(context);
+            Set<String> peers = new HashSet<>(p.getStringSet("confirmedPeers", Collections.emptySet()));
+            String old = p.getString("confirmedPeer", "");
+            if (!old.isEmpty()) peers.add(old);
+            old = p.getString("peer", "");
+            if (!old.isEmpty() && p.getBoolean("seen",false)) peers.add(old);
+            return peers;
+        }
     }
 
-    private static String confirmedPeer(Context context, String peer) {
-        if (peer.isEmpty()) return "";
-        return pairing(context).getBoolean("seen", false) || wasConfirmed(context, peer) ? peer : "";
+    static boolean wasConfirmed(Context context, String peer) { return confirmed(context).contains(peer); }
+
+    static void confirm(Context context, String peer) {
+        if (peer == null || peer.isEmpty()) return;
+        synchronized (trustLock) {
+            Set<String> peers = confirmed(context);
+            peers.add(peer);
+            pairing(context).edit().putStringSet("confirmedPeers",peers).apply();
+        }
     }
 
-    private static boolean connected(Context context, String peer) {
+    static void forget(Context context, String peer) {
+        synchronized (trustLock) {
+            SharedPreferences p = pairing(context);
+            Set<String> peers = confirmed(context);
+            peers.remove(peer);
+            SharedPreferences.Editor edit = p.edit().putStringSet("confirmedPeers",peers);
+            if (peer.equals(p.getString("confirmedPeer",""))) edit.remove("confirmedPeer");
+            if (peer.equals(p.getString("peer",""))) edit.remove("peer").remove("seen");
+            edit.apply();
+        }
+    }
+
+    private static void rememberConnections(Context c) {
         try {
-            JSONObject all = new JSONObject(request(context, "GET", "/rest/system/connections", null));
-            JSONObject device = all.getJSONObject("connections").optJSONObject(peer);
-            return device != null && device.optBoolean("connected");
-        } catch (Exception unavailable) { return false; }
+            JSONObject links = new JSONObject(request(c,"GET","/rest/system/connections",null)).getJSONObject("connections");
+            Set<String> known = confirmed(c);
+            for (String id : activePeers) {
+                JSONObject link=links.optJSONObject(id);
+                if (link!=null && link.optBoolean("connected") && !known.contains(id)) confirm(c,id);
+            }
+        } catch (Exception unavailable) { /* Recheck after the local engine is ready. */ }
+    }
+
+    private static boolean updateRoutes(Context c) {
+        try {
+            JSONObject cfg = new JSONObject(request(c,"GET","/rest/config",null));
+            Set<String> requested = new HashSet<>(), ignored = new HashSet<>();
+            JSONArray devices=cfg.getJSONArray("devices"), excluded=cfg.optJSONArray("remoteIgnoredDevices");
+            if (excluded!=null) for(int i=0;i<excluded.length();i++) ignored.add(excluded.getJSONObject(i).optString("deviceID"));
+            String self=deviceId(c);
+            if (self.isEmpty()) return true;
+            for (int i=0;i<devices.length();i++) {
+                JSONObject device=devices.getJSONObject(i);
+                String id=device.getString("deviceID");
+                if (self.equals(id) || ignored.contains(id) || device.optBoolean("paused")
+                        || device.optBoolean("autoAcceptFolders") || !device.optString("introducedBy","").isEmpty()) continue;
+                requested.add(id);
+                if (activePeers.isEmpty() || activePeers.contains(id)) continue;
+                JSONArray current=device.getJSONArray("addresses");
+                JSONArray next=SyncPairing.routesWithDiscovery(Collections.emptyList(),current);
+                JSONArray limits=device.optJSONArray("allowedNetworks");
+                if (!next.toString().equals(current.toString()) || limits!=null && limits.length()!=0)
+                    request(c,"PATCH","/rest/config/devices/"+id,new JSONObject().put("addresses",next).put("allowedNetworks",new JSONArray()));
+            }
+            if (requested.isEmpty()!=activePeers.isEmpty()) return false;
+            activePeers=requested;
+            return true;
+        } catch (Exception unavailable) { return true; } // A temporary REST failure does not restart active transfers.
     }
 
     // Used by pairing callbacks and by the foreground service's periodic supervision.
     static synchronized void pairingChanged(Context context) {
-        if (pairing(context).getString("peer", "").isEmpty())
-            pairing(context).edit().remove("confirmedPeer").apply();
         if (child != null && child.isAlive()) ensureStarted(context);
     }
 
     static synchronized void routeChanged(Context context) {
         if (child == null || !child.isAlive()) return;
-        String peer = pairing(context).getString("peer", "");
-        if (remotePeer.isEmpty() && confirmedPeer(context, peer).isEmpty()) return;
+        if (activePeers.isEmpty()) return;
         // An old TCP/relay stream may still look connected long after Android moved the
         // default route. Recreate both peer and discovery sockets on the new network.
         stop(context);
@@ -95,20 +155,12 @@ final class SyncEngine {
 
     // Called on the service's single worker. generate never listens on the network.
     static synchronized void ensureStarted(Context context) {
-        String peer = pairing(context).getString("peer", "");
         if (child != null && child.isAlive()) {
-            if (remotePeer.isEmpty() && !peer.isEmpty() && connected(context, peer)) {
-                if (!wasConfirmed(context, peer))
-                    pairing(context).edit().putString("confirmedPeer", peer).apply();
-                // Preserve the first LAN session while the user accepts its folder offer.
-                // As soon as that Wi-Fi connection drops, restart without the Wi-Fi proxy.
-                return;
-            }
-            if (remotePeer.equals(confirmedPeer(context, peer))) return;
+            rememberConnections(context);
+            if (updateRoutes(context)) return;
             stop(context);
         }
         child = null;
-        closeWifi();
         try {
             File dir = home(context);
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("无法创建同步配置目录");
@@ -158,31 +210,34 @@ final class SyncEngine {
                     doc = readConfig(config);
                 }
             }
-            peer = pairing(context).getString("peer", "");
-            String verified = confirmedPeer(context, peer);
-            if (!peer.isEmpty() && sharesFolder(doc.getDocumentElement(), peer)) verified = peer;
-            String nextPeer = configure(doc, config, socket(context).getAbsolutePath(), verified);
-            if (!nextPeer.isEmpty() && !wasConfirmed(context, nextPeer))
-                pairing(context).edit().putString("confirmedPeer", nextPeer).apply();
+            // Upgrade the legacy single-peer configuration even when the old trust preference was lost.
+            String legacy = pairing(context).getString("peer","");
+            if (!legacy.isEmpty() && sharesFolder(doc.getDocumentElement(),legacy)) confirm(context,legacy);
+            String local = readDeviceId(context,executable,dir);
+            SharedPreferences legacySwitch = context.getSharedPreferences("sync_service", Context.MODE_PRIVATE);
+            if (!legacySwitch.getBoolean("enabled",true))
+                migratePausedDevices(doc,local);
+            Set<String> requested=registeredPeers(doc,local);
+            configure(doc, config, socket(context).getAbsolutePath(), requested);
+            if (legacySwitch.contains("enabled") && !legacySwitch.edit().remove("enabled").commit())
+                throw new IOException("暂时无法保存电脑连接设置，请重试");
             ProcessBuilder serve = command(context, executable, dir, "serve", "--no-browser",
                     "--no-upgrade", "--no-restart");
             // Run the server itself, so Service.onDestroy can stop the actual child.
             serve.environment().put("STMONITORED", "yes");
-            if (nextPeer.isEmpty()) {
-                wifi = new SyncWifi(context);
-                wifi.configure(serve);
-            } else {
-                for (String key : new String[]{"ALL_PROXY", "all_proxy", "ALL_PROXY_NO_FALLBACK"})
-                    serve.environment().remove(key);
-            }
+            for (String key : new String[]{"ALL_PROXY", "all_proxy", "ALL_PROXY_NO_FALLBACK"})
+                serve.environment().remove(key);
             child = serve.start();
-            remotePeer = nextPeer;
+            activePeers = requested;
             child.getOutputStream().close();
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
             while (System.nanoTime() < deadline) {
                 if (!child.isAlive()) throw new IOException("同步引擎启动失败（" + child.exitValue() + "）");
                 try {
-                    request(context, "GET", "/rest/system/ping", null);
+                    JSONObject status = new JSONObject(request(context,"GET","/rest/system/status",null));
+                    String id = status.getString("myID");
+                    rememberId(context,id);
+                    SyncLanInvites.identifyDevice(id);
                     failure = "";
                     return;
                 } catch (IOException unavailable) {
@@ -194,7 +249,6 @@ final class SyncEngine {
             failure = error instanceof IOException && error.getMessage() != null
                     ? error.getMessage() : "同步引擎初始化失败";
             if (child != null && child.isAlive()) child.destroy();
-            closeWifi();
         }
     }
 
@@ -208,6 +262,30 @@ final class SyncEngine {
         process.environment().put("TMPDIR", context.getCacheDir().getPath());
         process.environment().put("STNOUPGRADE", "1");
         return process;
+    }
+
+    // Read the native certificate's ID, including for an old installation without a cached ID.
+    private static String readDeviceId(Context context, File executable, File dir) throws Exception {
+        Process p = command(context,executable,dir,"device-id").redirectOutput(ProcessBuilder.Redirect.PIPE).start();
+        try (java.io.BufferedReader lines = new java.io.BufferedReader(new java.io.InputStreamReader(
+                p.getInputStream(), StandardCharsets.UTF_8))) {
+            if (p.waitFor(8,TimeUnit.SECONDS) && p.exitValue() == 0) {
+                for (String line; (line = lines.readLine()) != null; )
+                    if (line.trim().matches("[A-Z2-7]{7}(?:-[A-Z2-7]{7}){7}")) return line.trim();
+            }
+            throw new IOException("暂时无法读取本手机设备 ID，请重试");
+        } finally {
+            if (p.isAlive()) p.destroyForcibly();
+        }
+    }
+
+    // v0.22 had one master switch. Preserve its off state before serve opens any sockets.
+    private static void migratePausedDevices(Document doc, String local) {
+        for (Node n = doc.getDocumentElement().getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (!(n instanceof Element) || !"device".equals(n.getNodeName())) continue;
+            Element peer = (Element)n;
+            if (!local.equals(peer.getAttribute("id"))) section(peer,"paused").setTextContent("true");
+        }
     }
 
     private static Document readConfig(File file) throws Exception {
@@ -248,8 +326,26 @@ final class SyncEngine {
         return false;
     }
 
-    // Runs before the first serve. Never share Syncthing's generated example folder.
-    static String configure(Document doc, File file, String socketPath, String verified) throws Exception {
+    static Set<String> registeredPeers(Document doc,String localId) {
+        Set<String> ids=new HashSet<>(), ignored=new HashSet<>();
+        for(Node n=doc.getDocumentElement().getFirstChild();n!=null;n=n.getNextSibling()) {
+            if (!(n instanceof Element)) continue;
+            Element e=(Element)n;
+            String id=e.getAttribute("id");
+            if ("remoteIgnoredDevice".equals(e.getTagName())) ignored.add(id);
+            if (!"device".equals(e.getTagName()) || id.isEmpty() || localId.equals(id) || !e.getAttribute("introducedBy").isEmpty()) continue;
+            boolean enabled=true;
+            for (Node child=e.getFirstChild();child!=null;child=child.getNextSibling())
+                if (("paused".equals(child.getNodeName()) || "autoAcceptFolders".equals(child.getNodeName()))
+                        && Boolean.parseBoolean(child.getTextContent().trim())) enabled=false;
+            if(enabled)ids.add(id);
+        }
+        ids.removeAll(ignored);
+        return ids;
+    }
+
+    // Runs before serve, including upgrades from versions that required a first LAN handshake.
+    static boolean configure(Document doc, File file, String socketPath, Set<String> requested) throws Exception {
         Element root = doc.getDocumentElement();
         Element gui = section(root, "gui");
         if (!value(gui, "address").startsWith("/")) {
@@ -265,19 +361,20 @@ final class SyncEngine {
         gui.setAttribute("tls", "false");
         section(gui, "address").setTextContent(socketPath);
         section(gui, "unixSocketPermissions").setTextContent("0600");
-        Element paired = null;
-        int deviceCount = 0;
+        boolean remote = false;
         for (Node n = root.getFirstChild(); n != null; n = n.getNextSibling()) {
             if (!(n instanceof Element) || !"device".equals(n.getNodeName())) continue;
-            deviceCount++;
-            if (!verified.isEmpty() && verified.equals(((Element) n).getAttribute("id"))) paired = (Element) n;
-        }
-        boolean remote = paired != null && deviceCount == 2; // the phone and the confirmed computer
-        if (remote) {
-            boolean dynamic = false;
-            for (Node n = paired.getFirstChild(); n != null; n = n.getNextSibling())
-                if ("address".equals(n.getNodeName()) && "dynamic".equals(n.getTextContent().trim())) dynamic = true;
-            if (!dynamic) paired.appendChild(doc.createElement("address")).setTextContent("dynamic");
+            Element paired = (Element)n;
+            if (!requested.contains(paired.getAttribute("id"))) continue;
+            remote = true;
+            removeChildren(paired,"allowedNetwork");
+            for (Node addr=paired.getLastChild();addr!=null;) {
+                Node previous=addr.getPreviousSibling();
+                if ("address".equals(addr.getNodeName()) && ("dynamic".equals(addr.getTextContent().trim())
+                        || SyncPairing.NO_ROUTE.equals(addr.getTextContent().trim()))) paired.removeChild(addr);
+                addr=previous;
+            }
+            paired.appendChild(doc.createElement("address")).setTextContent("dynamic");
         }
         Element options = section(root, "options");
         for (String key : new String[]{"localAnnounceEnabled",
@@ -307,14 +404,18 @@ final class SyncEngine {
         } finally {
             temporary.delete();
         }
-        return remote ? verified : "";
+        return remote;
     }
 
     static synchronized void stop(Context context) {
-        closeWifi();
         try {
-            if (!apiKey.isEmpty()) request(context, "POST", "/rest/system/shutdown", null);
-        } catch (IOException ignored) {}
+            // A previous app process can leave its private native child alive while Java has no handle.
+            if (apiKey.isEmpty() && socket(context).exists()) {
+                Document config = readConfig(new File(home(context),"config.xml"));
+                apiKey = value(section(config.getDocumentElement(),"gui"),"apikey");
+            }
+            if (!apiKey.isEmpty()) exchange(context, "POST", "/rest/system/shutdown", null);
+        } catch (Exception ignored) {}
         if (child != null) {
             try {
                 if (!child.waitFor(3, TimeUnit.SECONDS)) {
@@ -328,15 +429,8 @@ final class SyncEngine {
             child = null;
         }
         apiKey = "";
-        remotePeer = "";
+        activePeers = Collections.emptySet();
         failure = "";
-    }
-
-    private static void closeWifi() {
-        if (wifi != null) {
-            wifi.close();
-            wifi = null;
-        }
     }
 
     // No TCP GUI: the filesystem socket and its containing directory are app-private.
@@ -362,17 +456,25 @@ final class SyncEngine {
         if (!method.matches("GET|POST|PATCH|PUT|DELETE") || !path.startsWith("/rest/") ||
                 !path.matches("[!-~]+")) throw new IOException("无效的同步请求");
         byte[] body = json == null ? new byte[0] : json.toString().getBytes(StandardCharsets.UTF_8);
-        String headers = method + " " + path + " HTTP/1.0\r\nHost: localhost\r\nX-API-Key: " + token +
-                "\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: " + body.length + "\r\n\r\n";
         try (LocalSocket local = new LocalSocket()) {
             local.connect(new LocalSocketAddress(socket(context).getAbsolutePath(), LocalSocketAddress.Namespace.FILESYSTEM));
             local.setSoTimeout(5000);
-            OutputStream out = local.getOutputStream();
-            out.write(headers.getBytes(StandardCharsets.US_ASCII));
-            out.write(body);
-            out.flush();
+            writeRequest(local.getOutputStream(),method,path,token,body);
             return response(new BufferedInputStream(local.getInputStream()));
         }
+    }
+
+    static void writeRequest(OutputStream out, String method, String path, String token, byte[] body) throws IOException {
+        String headers = method + " " + path + " HTTP/1.0\r\nHost: localhost\r\nX-API-Key: " + token +
+                "\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: " + body.length + "\r\n\r\n";
+        byte[] message = headers.getBytes(StandardCharsets.US_ASCII);
+        if (body.length > 0) {
+            int offset = message.length;
+            message = Arrays.copyOf(message,offset + body.length);
+            System.arraycopy(body,0,message,offset,body.length);
+        }
+        // LocalSocket's unbuffered stream submits the complete frame before a fast peer can close.
+        out.write(message);
     }
 
     private static final class RestFailure extends IOException {
@@ -388,15 +490,44 @@ final class SyncEngine {
             end = (end << 8) | next;
             header.write(next);
         }
-        String[] status = header.toString("US-ASCII").split("\r\n", 2)[0].split(" ", 3);
-        if (status.length < 2 || !status[1].matches("2[0-9][0-9]"))
-            throw new RestFailure(status.length < 2 ? "?" : status[1]);
+        String[] lines = header.toString("US-ASCII").split("\r\n");
+        if (lines.length == 0) throw new IOException("同步引擎响应格式无效");
+        String[] status = lines[0].split(" ",3);
+        if (status.length < 2 || !("HTTP/1.0".equals(status[0]) || "HTTP/1.1".equals(status[0])) ||
+                !status[1].matches("[1-5][0-9]{2}")) throw new IOException("同步引擎响应格式无效");
+        if (status[1].charAt(0) != '2') throw new RestFailure(status[1]);
+        if ("204".equals(status[1]) || "205".equals(status[1])) return "";
+        final int limit = 4 * 1024 * 1024;
+        int remaining = -1;
+        for (int i = 1; i < lines.length; i++) {
+            int split = lines[i].indexOf(':');
+            if (split < 1) throw new IOException("同步引擎响应格式无效");
+            String field = lines[i].substring(0,split);
+            String value = lines[i].substring(split+1).trim();
+            if ("Content-Length".equalsIgnoreCase(field)) {
+                if (!value.matches("[0-9]+")) throw new IOException("同步引擎响应长度无效");
+                long count;
+                try { count = Long.parseLong(value); }
+                catch (NumberFormatException tooLarge) { throw new IOException("同步引擎响应过大"); }
+                if (count > limit) throw new IOException("同步引擎响应过大");
+                if (remaining >= 0 && remaining != count) throw new IOException("同步引擎响应长度不一致");
+                remaining = (int)count;
+            } else if ("Transfer-Encoding".equalsIgnoreCase(field) && !"identity".equalsIgnoreCase(value)) {
+                throw new IOException("同步引擎响应编码无效");
+            }
+        }
+        if (remaining < 0 && !"HTTP/1.0".equals(status[0])) throw new IOException("同步引擎响应缺少长度");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
-        int count;
-        while ((count = in.read(buffer)) != -1) {
-            if (bytes.size() + count > 4 * 1024 * 1024) throw new IOException("同步引擎响应过大");
+        while (remaining != 0) {
+            int count = in.read(buffer,0,remaining < 0 ? buffer.length : Math.min(remaining,buffer.length));
+            if (count < 0) {
+                if (remaining > 0) throw new IOException("同步引擎响应不完整");
+                break;
+            }
+            if (bytes.size() + count > limit) throw new IOException("同步引擎响应过大");
             bytes.write(buffer, 0, count);
+            if (remaining > 0) remaining -= count;
         }
         return bytes.toString("UTF-8");
     }

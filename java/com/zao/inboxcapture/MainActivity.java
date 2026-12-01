@@ -37,13 +37,13 @@ public class MainActivity extends Activity implements InboxView.Host {
     private boolean checkingUpdate;
     private LocalUpdateInstaller.UpdateCheck pendingUpdate;
     private boolean awaitingInstallPermission;
-    private boolean openPairingAfterPicker;
+    private boolean reopenAfterPowerSettings;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(buildRoot());
-        openPairingAfterPicker = savedInstanceState != null && savedInstanceState.getBoolean("pairAfterPicker");
+        reopenAfterPowerSettings = savedInstanceState != null && savedInstanceState.getBoolean("powerSettings");
         pendingUpdate = (LocalUpdateInstaller.UpdateCheck) getLastNonConfigurationInstance();
         if (pendingUpdate != null) {
             awaitingInstallPermission = savedInstanceState != null && savedInstanceState.getBoolean("installPermission");
@@ -61,20 +61,24 @@ public class MainActivity extends Activity implements InboxView.Host {
         super.onResume();
         tryAutoRestoreAccessibility();
         inboxView.refresh();
+        if (reopenAfterPowerSettings) {
+            reopenAfterPowerSettings = false;
+            inboxView.openSettingsSheet();
+        }
         LocalUpdateInstaller.activityResumed(this);
-        if (SyncService.isConfigured(this)) SyncService.enter(this);
+        if (SyncService.wantsService(this)) SyncService.enter(this);
     }
 
     @Override
     protected void onPause() {
         LocalUpdateInstaller.activityPaused(this);
-        if (SyncService.isConfigured(this)) SyncService.leave(this);
+        if (SyncService.wantsService(this)) SyncService.leave(this);
         super.onPause();
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putBoolean("pairAfterPicker", openPairingAfterPicker);
+        state.putBoolean("powerSettings", reopenAfterPowerSettings);
         state.putBoolean("installPermission", awaitingInstallPermission);
     }
 
@@ -269,7 +273,7 @@ public class MainActivity extends Activity implements InboxView.Host {
 
     @Override
     public void onOpenBatterySettings() {
-        SyncPowerSettings.open(this);
+        reopenAfterPowerSettings = SyncPowerSettings.open(this);
     }
 
     /** 若用户通过 ADB 授予了 WRITE_SECURE_SETTINGS，则在掉线时自动静默重新开启无障碍。 */
@@ -305,11 +309,6 @@ public class MainActivity extends Activity implements InboxView.Host {
 
     @Override
     public void onConnectComputer() {
-        if (Prefs.treeUri(this).isEmpty()) {
-            openPairingAfterPicker = true;
-            pickFolder();
-            return;
-        }
         startActivity(new Intent(this, ComputerSyncActivity.class));
     }
 
@@ -456,13 +455,12 @@ public class MainActivity extends Activity implements InboxView.Host {
             return;
         }
         if (requestCode != REQ_TREE) return;
-        boolean pairAfter = openPairingAfterPicker;
-        openPairingAfterPicker = false;
         if (resultCode != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null) return;
-        if (SyncService.isConfigured(this) && !uri.toString().equals(Prefs.treeUri(this))) {
-            Toast.makeText(this, "要更换目录，请先到「连接电脑」的更多菜单解除配对", Toast.LENGTH_LONG).show();
+        if (SyncService.isConfigured(this) && !Prefs.treeUri(this).isEmpty()
+                && !uri.toString().equals(Prefs.treeUri(this))) {
+            Toast.makeText(this, "请先在「连接电脑」中解除原收纳目录的共享", Toast.LENGTH_LONG).show();
             return;
         }
         int flags = data.getFlags()
@@ -485,6 +483,5 @@ public class MainActivity extends Activity implements InboxView.Host {
         Prefs.setTreeUri(this, uri.toString());
         if (inboxView != null) inboxView.refresh();
         Toast.makeText(this, NoteWriter.FOLDER_NAME + " 已连接", Toast.LENGTH_SHORT).show();
-        if (pairAfter) onConnectComputer();
     }
 }

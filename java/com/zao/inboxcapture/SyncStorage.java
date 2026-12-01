@@ -17,7 +17,7 @@ import android.provider.Settings;
 import java.io.File;
 import java.io.IOException;
 
-/** Maps only the user's persistently selected local test tree to a path the native engine can open. */
+/** Maps a persistently granted local document tree to the directory the native engine opens. */
 final class SyncStorage {
     private SyncStorage() {}
 
@@ -43,12 +43,17 @@ final class SyncStorage {
     }
 
     static File authorizedPath(Context context) throws IOException {
-        String selected = Prefs.treeUri(context);
+        return authorizedPath(context, null);
+    }
+
+    static File authorizedPath(Context context, String destinationUri) throws IOException {
+        boolean inbox = destinationUri == null || destinationUri.isEmpty();
+        String selected = inbox ? Prefs.treeUri(context) : destinationUri;
         if (selected.isEmpty()) throw new IOException("请先在收纳设置里选择 test 文件夹");
         Uri tree = Uri.parse(selected);
-        if (!"com.android.externalstorage.documents".equals(tree.getAuthority())
+        if (!"content".equals(tree.getScheme()) || !"com.android.externalstorage.documents".equals(tree.getAuthority())
                 || !DocumentsContract.isTreeUri(tree)) {
-            throw new IOException("请选择手机存储或 SD 卡里的 test 文件夹");
+            throw new IOException("请选择手机存储或 SD 卡里的文件夹");
         }
         boolean granted = false;
         for (UriPermission grant : context.getContentResolver().getPersistedUriPermissions()) {
@@ -57,7 +62,7 @@ final class SyncStorage {
                 break;
             }
         }
-        if (!granted) throw new IOException("test 的目录授权已失效，请重新选择");
+        if (!granted) throw new IOException("目录授权已失效，请重新选择");
         if (needsAllFilesAccess(context)) throw new IOException("请允许同步引擎访问本机文件");
         String id = DocumentsContract.getTreeDocumentId(tree);
         int colon = id.indexOf(':');
@@ -66,20 +71,26 @@ final class SyncStorage {
         String relative = id.substring(colon + 1);
         File root = volumeRoot(context, volume);
         if (root == null) throw new IOException("存储卷未挂载");
-        return checkFolder(root, relative);
+        return checkFolder(root, relative, inbox);
     }
 
     static File checkFolder(File root, String relative) throws IOException {
+        return checkFolder(root, relative, true);
+    }
+
+    private static File checkFolder(File root, String relative, boolean inbox) throws IOException {
         File mounted = root.getCanonicalFile();
         String[] parts = relative.split("/", -1);
         for (String part : parts) {
             if (!NoteWriter.simpleName(part)) throw new IOException("无效的收纳目录");
         }
         File selected = new File(mounted, relative);
-        if (!NoteWriter.FOLDER_NAME.equals(selected.getName())
+        boolean privateArea = "Android".equalsIgnoreCase(parts[0]) && (parts.length == 1
+                || "data".equalsIgnoreCase(parts[1]) || "obb".equalsIgnoreCase(parts[1]));
+        if (privateArea || (inbox && !NoteWriter.FOLDER_NAME.equals(selected.getName()))
                 || !selected.equals(selected.getCanonicalFile())
                 || !selected.isDirectory() || !selected.canRead() || !selected.canWrite()) {
-            throw new IOException("无法读写所选的 test 目录，请检查授权或存储卷");
+            throw new IOException("无法读写所选目录，请检查授权或存储卷");
         }
         return selected;
     }
