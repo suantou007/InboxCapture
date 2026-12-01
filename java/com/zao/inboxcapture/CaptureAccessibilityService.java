@@ -3,7 +3,6 @@ package com.zao.inboxcapture;
 import android.accessibilityservice.AccessibilityService;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -23,7 +22,7 @@ public class CaptureAccessibilityService extends AccessibilityService {
     private static final String[] COPY_LABELS = {"复制", "複製", "Copy link"};
     private final Handler main = new Handler(Looper.getMainLooper());
     private long lastProbe;
-    private boolean capturing;
+    private boolean probing;
     private boolean destroyed;
     private String foregroundPackage = "";
     private ClipboardManager clipboardManager;
@@ -206,45 +205,37 @@ public class CaptureAccessibilityService extends AccessibilityService {
     }
 
     private void probeNow(final String sourcePackage) {
-        if (!canContinueProbe(sourcePackage)) return;
+        if (probing || PopupController.blocksClipboardProbe() || !canContinueProbe(sourcePackage)) return;
         long now = SystemClock.elapsedRealtime();
         if (now - lastProbe < 700) {
             return;
         }
         lastProbe = now;
+        probing = true;
         final CaptureAccessibilityService service = this;
         ClipboardProbe.read(this, new ClipboardProbe.Callback() {
             @Override
             public void onText(String text) {
-                if (!canContinueProbe(sourcePackage) || !PopupController.shouldShow(service, text)) {
+                probing = false;
+                if (!canContinueProbe(sourcePackage) || PopupController.blocksClipboardProbe()
+                        || !PopupController.shouldShow(service, text)) {
                     return;
                 }
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                    PopupController.show(service, text);
-                    return;
-                }
-                if (capturing) {
-                    return;
-                }
-                capturing = true;
-                ScreenshotCapture.capture(service, service, new ScreenshotCapture.Callback() {
-                    @Override
-                    public void onCaptured(CapturedShot shot) {
-                        capturing = false;
-                        if (!canContinueProbe(sourcePackage)
-                                || !PopupController.shouldShow(service, text)) {
-                            ShotStore.delete(shot);
-                            return;
-                        }
-                        try {
-                            PopupController.show(service, text, shot);
-                        } catch (Exception ignored) {
-                            ShotStore.delete(shot);
-                        }
-                    }
-                });
+                PopupController.show(service, text, sourcePackage);
             }
         });
+    }
+
+    int sourceWindowId(String sourcePackage) {
+        if (destroyed || sourcePackage.isEmpty()) return -1;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return -1;
+        try {
+            CharSequence visiblePackage = root.getPackageName();
+            return visiblePackage != null && sourcePackage.contentEquals(visiblePackage) ? root.getWindowId() : -1;
+        } finally {
+            root.recycle();
+        }
     }
 
     @Override
@@ -256,7 +247,6 @@ public class CaptureAccessibilityService extends AccessibilityService {
     public void onDestroy() {
         destroyed = true;
         main.removeCallbacksAndMessages(null);
-        capturing = false;
         if (clipboardManager != null) {
             clipboardManager.removePrimaryClipChangedListener(clipListener);
         }

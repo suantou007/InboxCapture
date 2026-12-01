@@ -555,6 +555,14 @@ public final class InboxView extends FrameLayout {
         bodyText.setTextIsSelectable(true);
         bodyCol.addView(bodyText);
 
+        final TextView promptText = new TextView(ctx);
+        promptText.setTextSize(15);
+        promptText.setTextColor(UiKit.PAPER_INK);
+        promptText.setPadding(0, UiKit.dp(ctx, 12), 0, 0);
+        promptText.setTextIsSelectable(true);
+        promptText.setVisibility(View.GONE);
+        bodyCol.addView(promptText);
+
         final TextView fileFoot = new TextView(ctx);
         String folder = NoteWriter.folderName(ctx);
         fileFoot.setText((folder.isEmpty() ? NoteWriter.FOLDER_NAME : folder) + "/" + rec.fileName);
@@ -738,6 +746,10 @@ public final class InboxView extends FrameLayout {
                         }
                         if (!detail.body.isEmpty()) {
                             bodyText.setText(detail.body);
+                        }
+                        if (!detail.prompt.isEmpty()) {
+                            promptText.setText("提示词\n" + detail.prompt);
+                            promptText.setVisibility(View.VISIBLE);
                         }
                         if (!detail.foundInVault) {
                             fileFoot.setText(rec.fileName + " · 当前不在收纳目录");

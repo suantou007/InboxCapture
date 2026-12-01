@@ -8,6 +8,10 @@ import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Log;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.json.JSONTokener;
+
 import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -27,6 +31,7 @@ import java.util.regex.Pattern;
 public final class NoteWriter {
     private static final String TAG = "InboxCapture";
     static final String FOLDER_NAME = "test";
+    static final int NOTE_READ_LIMIT = 96 * 1024;
     private static final Pattern URL_PATTERN =
             Pattern.compile("https?://[^\\s<>\"'`）】\\]，。！？、；：]+", Pattern.CASE_INSENSITIVE);
     private static final Pattern BILIBILI_VIDEO_PATH =
@@ -48,13 +53,19 @@ public final class NoteWriter {
         public final String url;
         public final String status;
         public final String body;
+        public final String prompt;
         public final Uri shotDocUri;
         public final boolean foundInVault;
 
         CaptureDetail(String url, String status, String body, Uri shotDocUri, boolean foundInVault) {
+            this(url, status, body, "", shotDocUri, foundInVault);
+        }
+
+        CaptureDetail(String url, String status, String body, String prompt, Uri shotDocUri, boolean foundInVault) {
             this.url = url == null ? "" : url;
             this.status = status == null ? "" : status;
             this.body = body == null ? "" : body;
+            this.prompt = prompt;
             this.shotDocUri = shotDocUri;
             this.foundInVault = foundInVault;
         }
@@ -214,7 +225,11 @@ public final class NoteWriter {
         return save(context, text, null);
     }
 
-    public static synchronized Saved save(Context context, String text, CapturedShot shot) throws Exception {
+    public static Saved save(Context context, String text, CapturedShot shot) throws Exception {
+        return save(context, text, shot, "");
+    }
+
+    public static synchronized Saved save(Context context, String text, CapturedShot shot, String prompt) throws Exception {
         Uri tree = captureTree(context);
         if (tree == null) {
             throw new NotConfiguredException();
@@ -235,6 +250,11 @@ public final class NoteWriter {
                 + UUID.randomUUID().toString().substring(0, 8);
         String displayName = id + ".md";
         String relativeName = day + "/" + displayName;
+        String imageName = shot == null ? null : id + ".jpg";
+        byte[] content = buildContent(text, url, platform, id, now, imageName, prompt).getBytes(StandardCharsets.UTF_8);
+        if (content.length > NOTE_READ_LIMIT) {
+            throw new IOException("内容过长，请缩短分享文字或提示词后重试");
+        }
 
         String rootId = DocumentsContract.getTreeDocumentId(tree);
         Uri parent = findDocument(resolver, tree, rootId, day, DocumentsContract.Document.MIME_TYPE_DIR);
@@ -245,7 +265,6 @@ public final class NoteWriter {
 
         Uri image = null;
         Uri note = null;
-        String imageName = shot == null ? null : id + ".jpg";
         try {
             if (shot != null) {
                 image = createNamedDocument(resolver, parent, "image/jpeg", imageName);
@@ -264,8 +283,7 @@ public final class NoteWriter {
                 note = createNamedDocument(resolver, parent, "text/plain", displayName);
             }
             try (OutputStream output = openOutput(resolver, note)) {
-                String content = buildContent(text, url, platform, id, now, imageName);
-                output.write(content.getBytes(StandardCharsets.UTF_8));
+                output.write(content);
             }
         } catch (Exception exc) {
             if (note != null) ShotStore.deleteUri(resolver, note);
@@ -361,13 +379,14 @@ public final class NoteWriter {
             return new CaptureDetail(fallbackUrl, "", rec.title, fallbackShot, false);
         }
 
-        String raw = readText(resolver, mdUri, 65536);
+        String raw = readText(resolver, mdUri, NOTE_READ_LIMIT);
         if (raw == null) {
             return new CaptureDetail(fallbackUrl, "", rec.title, fallbackShot, false);
         }
 
         String parsedUrl = fallbackUrl;
         String status = "";
+        String prompt = "";
         String bodyPart = raw;
 
         if (raw.startsWith("---\n") || raw.startsWith("---\r\n")) {
@@ -383,6 +402,8 @@ public final class NoteWriter {
                         if (!val.isEmpty()) parsedUrl = val;
                     } else if (trimmed.startsWith("status:")) {
                         status = stripYamlQuotes(trimmed.substring(7).trim());
+                    } else if (trimmed.startsWith("prompt:")) {
+                        prompt = readPrompt(trimmed.substring(7).trim());
                     }
                 }
                 int afterFence = raw.indexOf('\n', end + 4);
@@ -419,7 +440,19 @@ public final class NoteWriter {
         if (cleanedBody.isEmpty()) {
             cleanedBody = rec.title;
         }
-        return new CaptureDetail(parsedUrl, status, cleanedBody, shotUri, true);
+        return new CaptureDetail(parsedUrl, status, cleanedBody, prompt, shotUri, true);
+    }
+
+    private static String readPrompt(String scalar) {
+        if (scalar.startsWith("\"")) {
+            try {
+                Object value = new JSONTokener(scalar).nextValue();
+                if (value instanceof String) return (String) value;
+            } catch (JSONException ignored) {
+                // A desktop editor might have changed this frontmatter value.
+            }
+        }
+        return stripYamlQuotes(scalar);
     }
 
     static String readText(ContentResolver resolver, Uri uri, int maxBytes) {
@@ -480,7 +513,7 @@ public final class NoteWriter {
         try {
             Uri mdUri = findRelativeDocument(resolver, tree, treeDocId, rec.fileName);
             if (mdUri == null) return new DeleteResult(false, true, false, null);
-            CaptureHistory.Note note = CaptureHistory.parse(readText(resolver, mdUri, 96 * 1024));
+            CaptureHistory.Note note = CaptureHistory.parse(readText(resolver, mdUri, NOTE_READ_LIMIT));
             String name = rec.fileName.substring(rec.fileName.lastIndexOf('/') + 1);
             boolean sameNote = note != null && (rec.captureId.isEmpty()
                     ? name.equals(note.id + ".md") : rec.captureId.equals(note.id));
@@ -623,18 +656,20 @@ public final class NoteWriter {
     }
 
     private static String buildContent(String text, String url, String platform, String id,
-                                        Date now, String screenshotName) {
+                                        Date now, String screenshotName, String prompt) {
         String created = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(now);
         String trimmed = text.trim();
         if (trimmed.length() > 20000) {
             trimmed = trimmed.substring(0, 20000);
         }
+        String userPrompt = prompt == null ? "" : prompt.trim();
         return "---\n"
                 + "id: " + id + "\n"
                 + "created: " + created + "\n"
                 + "source: vivo\n"
                 + "platform: " + platform + "\n"
                 + "url: " + yaml(url) + "\n"
+                + (userPrompt.isEmpty() ? "" : "prompt: " + JSONObject.quote(userPrompt) + "\n")
                 + "status: pending\n"
                 + "report:\n"
                 + "---\n\n"

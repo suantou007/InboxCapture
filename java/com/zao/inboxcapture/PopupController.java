@@ -1,12 +1,9 @@
 package com.zao.inboxcapture;
 
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
@@ -14,16 +11,23 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
+import android.view.WindowInsets;
 import android.view.animation.OvershootInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -44,13 +48,16 @@ public final class PopupController {
     private static String dismissedHash;
     private static long dismissedAt;
     private static CapturedShot currentShot;
+    private static EditText currentPrompt;
+    private static boolean busy;
     private static Future<?> thumbTask;
     private static final long SUPPRESS_SAME_CLIP_MS = 10_000L;
 
     private PopupController() {}
 
-    public static void show(final Context context, final String forcedText) {
-        show(context, forcedText, null);
+    static boolean blocksClipboardProbe() {
+        return currentView != null && (busy || currentView.hasWindowFocus() || currentShot != null
+                || (currentPrompt != null && currentPrompt.length() > 0));
     }
 
     public static boolean shouldShow(Context context, String text) {
@@ -66,38 +73,19 @@ public final class PopupController {
                 && System.currentTimeMillis() - dismissedAt < SUPPRESS_SAME_CLIP_MS);
     }
 
-    public static void show(final Context context, final String forcedText,
-                            final CapturedShot shot) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            MAIN.post(new Runnable() {
-                @Override
-                public void run() {
-                    show(context, forcedText, shot);
-                }
-            });
-            return;
-        }
-        if (!shouldShow(context, forcedText)) {
-            ShotStore.delete(shot);
-            return;
-        }
-        final String hash = forcedText == null ? null : clipHash(forcedText);
-        final Context app = context.getApplicationContext();
-        if (currentView != null && currentShot != null && currentShot != shot) {
-            final CapturedShot staleShot = currentShot;
-            IO_EXEC.execute(new Runnable() {
-                @Override public void run() { ShotStore.delete(staleShot); }
-            });
-        }
+    static void show(final CaptureAccessibilityService service, final String text, final String sourcePackage) {
+        if (!shouldShow(service, text)) return;
+        final String url = NoteWriter.findSupportedUrl(text);
+        final String platform = NoteWriter.platformOf(url);
+        final String platformLabel = NoteWriter.platformLabel(platform);
+        final Context app = service.getApplicationContext();
         if (!Settings.canDrawOverlays(app)) {
             Toast.makeText(app, "请先在「灵感」里开启悬浮窗权限", Toast.LENGTH_LONG).show();
-            ShotStore.delete(shot);
             return;
         }
         dismissCurrent();
         final WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
         if (wm == null) {
-            ShotStore.delete(shot);
             return;
         }
 
@@ -138,7 +126,7 @@ public final class PopupController {
         LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(
                 UiKit.dp(app, 66), UiKit.dp(app, 86));
         thumbLp.rightMargin = UiKit.dp(app, 16);
-        thumb.setVisibility(shot != null ? View.VISIBLE : View.GONE);
+        thumb.setVisibility(View.GONE);
         body.addView(thumb, thumbLp);
 
         LinearLayout info = new LinearLayout(app);
@@ -149,14 +137,14 @@ public final class PopupController {
         tagRow.setGravity(Gravity.CENTER_VERTICAL);
 
         final View platDot = new View(app);
-        platDot.setBackground(UiKit.roundRect(app, UiKit.CORAL_END, 999));
+        platDot.setBackground(UiKit.roundRect(app, InboxView.platformDotColor(platform), 999));
         LinearLayout.LayoutParams pdLp = new LinearLayout.LayoutParams(
                 UiKit.dp(app, 6), UiKit.dp(app, 6));
         pdLp.rightMargin = UiKit.dp(app, 6);
         tagRow.addView(platDot, pdLp);
 
         final TextView tagTxt = new TextView(app);
-        tagTxt.setText(shot != null ? "正在识别 · 已自动截图" : "正在识别链接");
+        tagTxt.setText(platformLabel);
         tagTxt.setTextSize(12);
         tagTxt.setTypeface(Typeface.DEFAULT_BOLD);
         tagTxt.setTextColor(UiKit.PAPER_SECOND);
@@ -172,7 +160,7 @@ public final class PopupController {
         preview.setMaxLines(2);
         preview.setLineSpacing(UiKit.dp(app, 4), 1f);
         preview.setEllipsize(TextUtils.TruncateAt.END);
-        preview.setText("正在读取剪贴板…");
+        preview.setText(NoteWriter.extractTitlePreview(text, url));
         LinearLayout.LayoutParams prevLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         prevLp.topMargin = UiKit.dp(app, 6);
@@ -181,6 +169,32 @@ public final class PopupController {
         body.addView(info, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(body);
+
+        LinearLayout promptRow = new LinearLayout(app);
+        promptRow.setGravity(Gravity.CENTER_VERTICAL);
+        final EditText prompt = new EditText(app);
+        prompt.setHint("提示词（选填）");
+        prompt.setTextSize(15);
+        prompt.setTextColor(UiKit.PAPER_INK);
+        prompt.setHintTextColor(UiKit.PAPER_SECOND);
+        prompt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        prompt.setMaxLines(3);
+        prompt.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        prompt.setPadding(UiKit.dp(app, 14), UiKit.dp(app, 9), UiKit.dp(app, 14), UiKit.dp(app, 9));
+        prompt.setMinHeight(UiKit.dp(app, 46));
+        prompt.setBackground(UiKit.roundRectBordered(app, UiKit.PAPER_SHEET, 14, UiKit.PAPER_DIVIDER, 1));
+        promptRow.addView(prompt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final ImageButton camera = new ImageButton(app);
+        camera.setBackground(UiKit.rippleWrap(UiKit.roundRect(app, UiKit.PAPER_MUTED_BG, 14), 0x18000000));
+        camera.setScaleType(ImageView.ScaleType.CENTER);
+        setCaptureIcon(camera, false);
+        LinearLayout.LayoutParams cameraLp = new LinearLayout.LayoutParams(UiKit.dp(app, 48), UiKit.dp(app, 48));
+        cameraLp.leftMargin = UiKit.dp(app, 8);
+        promptRow.addView(camera, cameraLp);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) camera.setVisibility(View.GONE);
+        LinearLayout.LayoutParams promptLp = new LinearLayout.LayoutParams(-1, -2);
+        promptLp.topMargin = UiKit.dp(app, 14);
+        card.addView(promptRow, promptLp);
 
         // Action Row: [ 忽略 (quiet text) ]   [ 收纳到 test (coral pill) ]
         LinearLayout row = new LinearLayout(app);
@@ -207,20 +221,8 @@ public final class PopupController {
         final TextView save = UiKit.makePrimaryPill(app, "收纳到 test");
         save.setMinHeight(UiKit.dp(app, 52));
         save.setTextSize(15);
-        save.setAlpha(0.55f);
-        save.setEnabled(false);
         row.addView(save, new LinearLayout.LayoutParams(0, UiKit.dp(app, 52), 1f));
         card.addView(row, rowLp);
-
-        final TextView retry = new TextView(app);
-        retry.setText("重试读取剪贴板");
-        retry.setTextSize(13);
-        retry.setTypeface(Typeface.DEFAULT_BOLD);
-        retry.setTextColor(UiKit.CORAL_ACCENT);
-        retry.setGravity(Gravity.CENTER);
-        retry.setPadding(0, UiKit.dp(app, 10), 0, UiKit.dp(app, 2));
-        retry.setVisibility(View.GONE);
-        card.addView(retry);
 
         final FrameLayout wrapper = new FrameLayout(app);
         wrapper.setPadding(UiKit.dp(app, 12), 0, UiKit.dp(app, 12), UiKit.dp(app, 14));
@@ -236,9 +238,10 @@ public final class PopupController {
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 type,
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
+        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
         params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
         params.y = UiKit.dp(app, 14);
         params.setTitle("收纳灵感");
@@ -247,19 +250,14 @@ public final class PopupController {
             wm.addView(wrapper, params);
         } catch (Exception exc) {
             Toast.makeText(app, "悬浮窗打开失败，请检查悬浮窗权限", Toast.LENGTH_LONG).show();
-            ShotStore.delete(shot);
             return;
         }
         currentView = wrapper;
         currentWm = wm;
-        currentHash = hash;
-        currentShot = shot;
+        currentHash = clipHash(text);
+        currentPrompt = prompt;
         wrapper.requestFocus();
         card.requestFocus();
-
-        if (shot != null) {
-            loadThumbAsync(app, Uri.fromFile(shot.file), thumb, wrapper);
-        }
 
         // Spring entrance
         card.setTranslationY(UiKit.dp(app, 86));
@@ -267,16 +265,10 @@ public final class PopupController {
         card.animate().translationY(0f).alpha(1f).setDuration(300)
                 .setInterpolator(new OvershootInterpolator(0.8f)).start();
 
-        final String[] clipboardText = new String[]{forcedText};
         final Runnable dismissWithCleanup = new Runnable() {
             @Override
             public void run() {
-                if (shot != null) {
-                    IO_EXEC.execute(new Runnable() {
-                        @Override public void run() { ShotStore.delete(shot); }
-                    });
-                }
-                markDismissed(clipboardText[0]);
+                markDismissed(text);
                 dismissCurrent();
             }
         };
@@ -310,106 +302,105 @@ public final class PopupController {
             }
         });
 
-        final Runnable readClipboard = new Runnable() {
-            @Override
-            public void run() {
-                if (currentView != wrapper) return;
-                String text = forcedText;
-                if (text == null) {
-                    text = readClipboard(app);
+        IO_EXEC.execute(() -> {
+            String folder = NoteWriter.folderName(app);
+            MAIN.post(() -> {
+                if (currentView == wrapper && !busy) {
+                    save.setText(NoteWriter.FOLDER_NAME.equals(folder)
+                            ? "收纳到 " + folder : "去选 test 文件夹");
                 }
-                if (text == null || text.trim().isEmpty()) {
-                    preview.setText("还没读到剪贴板，请重新复制或点重试");
-                    tagTxt.setText("需要读取剪贴板");
-                    retry.setVisibility(View.VISIBLE);
-                    save.setEnabled(false);
-                    save.setAlpha(0.45f);
+            });
+        });
+
+        ignore.setOnClickListener(v -> {
+            UiKit.hapticTick(v);
+            dismissWithCleanup.run();
+        });
+
+        camera.setOnClickListener(v -> {
+            if (busy || currentView != wrapper) return;
+            UiKit.hapticTick(v);
+            if (currentShot != null) {
+                ShotStore.delete(currentShot);
+                currentShot = null;
+                if (thumbTask != null) thumbTask.cancel(true);
+                thumb.setImageDrawable(null);
+                thumb.setVisibility(View.GONE);
+                tagTxt.setText(platformLabel);
+                setCaptureIcon(camera, false);
+                return;
+            }
+            busy = true;
+            camera.setEnabled(false);
+            save.setEnabled(false);
+            hideKeyboard(app, wrapper);
+            wrapper.requestFocus();
+            new ManualScreenshot(service, sourcePackage, wrapper, wm, params, shot -> {
+                busy = false;
+                camera.setEnabled(true);
+                save.setEnabled(true);
+                if (shot == null) {
+                    tagTxt.setText("未截到原页面，可重试或直接收纳");
                     return;
                 }
-                clipboardText[0] = text;
-                retry.setVisibility(View.GONE);
-                bindText(app, text, shot != null, platDot, tagTxt, preview, save, ignore, wrapper);
-                if (NoteWriter.findSupportedUrl(text) == null && shot != null) {
-                    IO_EXEC.execute(new Runnable() {
-                        @Override public void run() { ShotStore.delete(shot); }
+                currentShot = shot;
+                thumb.setVisibility(View.VISIBLE);
+                loadThumbAsync(app, Uri.fromFile(shot.file), thumb, wrapper);
+                setCaptureIcon(camera, true);
+                tagTxt.setText(platformLabel + " · 已添加截图");
+            }).start();
+        });
+
+        save.setOnClickListener(view -> {
+            if (busy || currentView != wrapper) return;
+            UiKit.hapticConfirm(app, view);
+            busy = true;
+            final String promptText = prompt.getText().toString().trim();
+            final CapturedShot shot = currentShot;
+            // The write owns the attachment until it finishes, even if the overlay closes.
+            currentShot = null;
+            hideKeyboard(app, wrapper);
+            prompt.setEnabled(false);
+            camera.setEnabled(false);
+            ignore.setEnabled(false);
+            save.setEnabled(false);
+            save.setText("收纳中…");
+            IO_EXEC.execute(() -> {
+                try {
+                    NoteWriter.Saved saved = NoteWriter.save(app, text, shot, promptText);
+                    ShotStore.delete(shot);
+                    MAIN.post(() -> {
+                        Toast.makeText(app, "已收纳到 test（" + NoteWriter.platformLabel(saved.platform)
+                                + "）", Toast.LENGTH_SHORT).show();
+                        markDismissed(text);
+                        if (currentView == wrapper) dismissCurrent();
                     });
-                    thumb.setVisibility(View.GONE);
-                }
-            }
-        };
-
-        ignore.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                UiKit.hapticTick(view);
-                dismissWithCleanup.run();
-            }
-        });
-
-        retry.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                UiKit.hapticTick(view);
-                retry.setVisibility(View.GONE);
-                preview.setText("正在读取剪贴板…");
-                MAIN.postDelayed(readClipboard, 120);
-            }
-        });
-
-        save.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                final String text = clipboardText[0];
-                if (text == null || text.trim().isEmpty()) {
-                    return;
-                }
-                UiKit.hapticConfirm(app, view);
-                save.setEnabled(false);
-                save.setText("收纳中…");
-                IO_EXEC.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            final NoteWriter.Saved saved = NoteWriter.save(app, text, shot);
+                } catch (NoteWriter.NotConfiguredException exc) {
+                    ShotStore.delete(shot);
+                    MAIN.post(() -> {
+                        if (currentView != wrapper) return;
+                        Toast.makeText(app, "请先在「灵感」里选择 test 文件夹", Toast.LENGTH_LONG).show();
+                        dismissCurrent();
+                        openMain(app);
+                    });
+                } catch (Exception exc) {
+                    MAIN.post(() -> {
+                        if (currentView != wrapper) {
                             ShotStore.delete(shot);
-                            MAIN.post(new Runnable() {
-                                @Override
-                                public void run() {
-                                    Toast.makeText(app, "已收纳到 test（"
-                                            + NoteWriter.platformLabel(saved.platform) + "）",
-                                            Toast.LENGTH_SHORT).show();
-                                    markDismissed(text);
-                                    if (currentView == wrapper) dismissCurrent();
-                                }
-                            });
-                        } catch (final NoteWriter.NotConfiguredException exc) {
-                            if (shot != null) ShotStore.delete(shot);
-                            MAIN.post(new Runnable() {
-                                @Override
-                                public void run() {
-                                    Toast.makeText(app, "请先在「灵感」里选择 test 文件夹",
-                                            Toast.LENGTH_LONG).show();
-                                    openMain(app);
-                                    if (currentView == wrapper) dismissCurrent();
-                                }
-                            });
-                        } catch (final Exception exc) {
-                            MAIN.post(new Runnable() {
-                                @Override
-                                public void run() {
-                                    if (currentView != wrapper) return;
-                                    tagTxt.setText("写入失败：" + safeMessage(exc));
-                                    save.setText("重试收纳");
-                                    save.setEnabled(true);
-                                }
-                            });
+                            return;
                         }
-                    }
-                });
-            }
+                        currentShot = shot;
+                        busy = false;
+                        tagTxt.setText("写入失败：" + safeMessage(exc));
+                        prompt.setEnabled(true);
+                        ignore.setEnabled(true);
+                        camera.setEnabled(true);
+                        save.setText("重试收纳");
+                        save.setEnabled(true);
+                    });
+                }
+            });
         });
-
-        MAIN.postDelayed(readClipboard, forcedText != null ? 80 : 380);
     }
 
     private static void loadThumbAsync(final Context app, final Uri uri,
@@ -445,7 +436,8 @@ public final class PopupController {
                     MAIN.post(new Runnable() {
                         @Override
                         public void run() {
-                            if (currentView == ownerWrapper) {
+                            if (currentView == ownerWrapper && currentShot != null
+                                    && Uri.fromFile(currentShot.file).equals(uri)) {
                                 target.setImageBitmap(result);
                             } else {
                                 result.recycle();
@@ -457,68 +449,113 @@ public final class PopupController {
         });
     }
 
-    private static void bindText(final Context app, String text, final boolean hasShot,
-                                 View platDot, final TextView tagTxt, TextView preview,
-                                 final TextView save, TextView ignore, final View ownerWrapper) {
-        String url = NoteWriter.findSupportedUrl(text);
-        if (url == null) {
-            platDot.setBackground(UiKit.roundRect(app, UiKit.PAPER_MUTED, 999));
-            tagTxt.setText("未识别到支持的链接");
-            preview.setText(compact(text, 120));
-            save.setEnabled(false);
-            save.setVisibility(View.GONE);
-            ignore.setText("关闭");
-            return;
-        }
-        final String plat = NoteWriter.platformOf(url);
-        final String platLabel = NoteWriter.platformLabel(plat);
-        platDot.setBackground(UiKit.roundRect(app, InboxView.platformDotColor(plat), 999));
-        tagTxt.setText(hasShot ? (platLabel + " · 已自动截图") : platLabel);
-        preview.setText(NoteWriter.extractTitlePreview(text, url));
-
-        save.setVisibility(View.VISIBLE);
-        save.setEnabled(true);
-        save.setAlpha(1f);
-        ignore.setText("忽略");
-
-        IO_EXEC.execute(new Runnable() {
-            @Override
-            public void run() {
-                final String folder = NoteWriter.folderName(app);
-                MAIN.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (currentView != ownerWrapper) return;
-                        save.setText(NoteWriter.FOLDER_NAME.equals(folder)
-                                ? "收纳到 " + folder : "去选 test 文件夹");
-                    }
-                });
-            }
-        });
+    private static void setCaptureIcon(ImageButton button, boolean attached) {
+        Context app = button.getContext();
+        int icon = app.getResources().getIdentifier(attached ? "setting_remove" : "capture_screen",
+                "drawable", app.getPackageName());
+        button.setImageResource(icon);
+        button.setContentDescription(attached ? "移除截图" : "截取当前页面");
     }
 
-    private static String compact(String text, int limit) {
-        String value = text.replace('\n', ' ').replace('\r', ' ').trim();
-        return value.length() > limit ? value.substring(0, limit) + "…" : value;
+    private static void hideKeyboard(Context app, View owner) {
+        InputMethodManager ime = app.getSystemService(InputMethodManager.class);
+        if (ime != null && owner.getWindowToken() != null) {
+            ime.hideSoftInputFromWindow(owner.getWindowToken(), 0);
+        }
+    }
+
+    // Detach the entire overlay and wait for the original app to regain focus before capture.
+    private static final class ManualScreenshot {
+        final CaptureAccessibilityService service;
+        final String sourcePackage;
+        final FrameLayout wrapper;
+        final WindowManager wm;
+        final WindowManager.LayoutParams params;
+        final ScreenshotCapture.Callback callback;
+        final long deadline = SystemClock.uptimeMillis() + 2000;
+        final Runnable timeout = () -> finish(null);
+        boolean detached;
+        boolean finished;
+
+        ManualScreenshot(CaptureAccessibilityService service, String sourcePackage, FrameLayout wrapper,
+                         WindowManager wm, WindowManager.LayoutParams params, ScreenshotCapture.Callback callback) {
+            this.service = service;
+            this.sourcePackage = sourcePackage;
+            this.wrapper = wrapper;
+            this.wm = wm;
+            this.params = params;
+            this.callback = callback;
+        }
+
+        void start() {
+            if (currentView != wrapper) return;
+            WindowInsets insets = wrapper.getRootWindowInsets();
+            if (insets != null && insets.isVisible(WindowInsets.Type.ime())) {
+                if (SystemClock.uptimeMillis() >= deadline) finish(null);
+                else MAIN.postDelayed(this::start, 50);
+                return;
+            }
+            // A window's last buffer may remain on screen during the system exit animation.
+            // Commit a transparent frame first, especially for Android 11–13 display capture.
+            wrapper.getChildAt(0).setVisibility(View.INVISIBLE);
+            MAIN.postDelayed(timeout, 3500);
+            if (wrapper.isHardwareAccelerated()) {
+                wrapper.getViewTreeObserver().registerFrameCommitCallback(this::detach);
+                wrapper.invalidate();
+            } else {
+                wrapper.postOnAnimation(() -> wrapper.postOnAnimation(this::detach));
+            }
+        }
+
+        void detach() {
+            if (finished || currentView != wrapper) return;
+            try {
+                wm.removeViewImmediate(wrapper);
+                detached = true;
+            } catch (RuntimeException exc) {
+                finish(null);
+                return;
+            }
+            MAIN.postDelayed(this::captureOriginal, 230);
+        }
+
+        void captureOriginal() {
+            if (finished || currentView != wrapper) return;
+            int windowId = service.sourceWindowId(sourcePackage);
+            if (windowId < 0) {
+                if (SystemClock.uptimeMillis() >= deadline) finish(null);
+                else MAIN.postDelayed(this::captureOriginal, 70);
+                return;
+            }
+            ScreenshotCapture.capture(service, service, windowId, this::finish);
+        }
+
+        void finish(CapturedShot shot) {
+            MAIN.removeCallbacks(timeout);
+            if (finished || currentView != wrapper) {
+                ShotStore.delete(shot);
+                return;
+            }
+            finished = true;
+            wrapper.getChildAt(0).setVisibility(View.VISIBLE);
+            if (detached) {
+                try {
+                    wm.addView(wrapper, params);
+                    wrapper.requestFocus();
+                } catch (RuntimeException exc) {
+                    ShotStore.delete(shot);
+                    dismissCurrent();
+                    Toast.makeText(service, "收纳窗已关闭，请重新复制链接", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+            }
+            callback.onCaptured(shot);
+        }
     }
 
     private static String safeMessage(Exception exc) {
         String message = exc.getMessage();
         return (message == null || message.isEmpty()) ? "未知错误" : message;
-    }
-
-    private static String readClipboard(Context context) {
-        ClipboardManager manager =
-                (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
-        if (manager == null || !manager.hasPrimaryClip()) {
-            return null;
-        }
-        ClipData clip = manager.getPrimaryClip();
-        if (clip == null || clip.getItemCount() == 0) {
-            return null;
-        }
-        CharSequence value = clip.getItemAt(0).coerceToText(context);
-        return value == null ? null : value.toString();
     }
 
     private static void openMain(Context app) {
@@ -550,8 +587,12 @@ public final class PopupController {
         currentView = null;
         currentWm = null;
         currentHash = null;
+        currentPrompt = null;
+        busy = false;
+        ShotStore.delete(currentShot);
         currentShot = null;
-        if (view != null && wm != null) {
+        if (view != null && wm != null && view.isAttachedToWindow()) {
+            hideKeyboard(view.getContext(), view);
             try {
                 wm.removeView(view);
             } catch (Exception ignored) {

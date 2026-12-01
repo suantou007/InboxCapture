@@ -22,7 +22,7 @@ public final class ScreenshotCapture {
 
     private ScreenshotCapture() {}
 
-    public static void capture(final Context context, AccessibilityService service,
+    public static void capture(final Context context, AccessibilityService service, int sourceWindowId,
                                final Callback callback) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             callback.onCaptured(null);
@@ -33,8 +33,7 @@ public final class ScreenshotCapture {
             return;
         }
         try {
-            service.takeScreenshot(Display.DEFAULT_DISPLAY, service.getMainExecutor(),
-                    new AccessibilityService.TakeScreenshotCallback() {
+            AccessibilityService.TakeScreenshotCallback listener = new AccessibilityService.TakeScreenshotCallback() {
                         @Override
                         public void onSuccess(AccessibilityService.ScreenshotResult result) {
                             Bitmap bitmap = null;
@@ -65,7 +64,12 @@ public final class ScreenshotCapture {
                         public void onFailure(int errorCode) {
                             callback.onCaptured(null);
                         }
-                    });
+                    };
+            if (Build.VERSION.SDK_INT >= 34) {
+                service.takeScreenshotOfWindow(sourceWindowId, service.getMainExecutor(), listener);
+            } else {
+                service.takeScreenshot(Display.DEFAULT_DISPLAY, service.getMainExecutor(), listener);
+            }
         } catch (Exception exc) {
             callback.onCaptured(null);
         }

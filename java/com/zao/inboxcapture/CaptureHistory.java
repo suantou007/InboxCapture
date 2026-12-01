@@ -84,7 +84,7 @@ final class CaptureHistory {
             CachedNote cached = previous.get(key);
             if (cached == null || doc.modified <= 0 || doc.size <= 0 ||
                     cached.modified != doc.modified || cached.size != doc.size) {
-                String raw = NoteWriter.readText(resolver, uri, 96 * 1024);
+                String raw = NoteWriter.readText(resolver, uri, NoteWriter.NOTE_READ_LIMIT);
                 if (raw == null || raw.isEmpty()) continue;
                 cached = new CachedNote(doc.modified, doc.size, parse(raw));
             }
