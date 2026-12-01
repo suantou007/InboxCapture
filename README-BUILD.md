@@ -1,6 +1,6 @@
-# 灵感 App 构建说明
+# 灵感构建说明
 
-包名为 `com.zao.inspirationbox`，版本为 `0.15-test`（versionCode 23），最低支持 Android 10（API 29），目标为 API 34。应用使用 Java，随 APK 分发 Android 版 Syncthing v2.1.7。
+Android 包名为 `com.zao.inspirationbox`，最低支持 Android 10（API 29），目标为 API 34。构建脚本默认从 [AndroidManifest.xml](AndroidManifest.xml) 读取版本号。Android 和 Windows 客户端均随包分发 Syncthing v2.1.7。
 
 ## 构建环境
 
@@ -32,17 +32,14 @@ SYNCTHING_APK=/path/to/syncthing-fork-universal.apk python3 scripts/prepare_sync
 
 完全离线构建时，在运行 `./build.sh` 时也设置同一个 `SYNCTHING_APK`，或者将上游包放入 `build/deps/com.github.catfriend1.syncthingfork_release_v2.1.7.1.apk`。
 
-## 首次配对资料
+## Windows 电脑版
 
-首次连接时，通用应用使用已授权手机收纳目录的 `release/syncthing-peer.json` 查找电脑。先将此文件复制或同步到手机，UTF-8 JSON 的格式如下。
+在 64 位 Windows 上用 PowerShell 从仓库根目录构建。需要 .NET Framework 4.x 的 64 位 C# 编译器。将[官方 Windows amd64 ZIP](https://github.com/syncthing/syncthing/releases/download/v2.1.7/syncthing-windows-amd64-v2.1.7.zip) 下载到本地，再把路径传给脚本。
 
-```json
-{
-  "id": "替换为电脑 Syncthing 的完整设备 ID",
-  "address": "192.168.1.10:22000"
-}
+```powershell
+.\windows\build.ps1 -EngineArchive "$env:USERPROFILE\Downloads\syncthing-windows-amd64-v2.1.7.zip"
 ```
 
-将示例地址换为手机所在局域网可达的电脑私有 IP 与同步端口。应用将所粘贴的 ID 与此文件匹配，并由 Syncthing 在握手时校验电脑的证书。已有配对会保存在设备上。
+脚本会下载指定版本的 WebView2 SDK，核对两项依赖的 SHA-256，然后生成 `build/windows-desktop/灵感电脑版.exe`。离线构建时，可用 `-WebViewPackage` 指定已下载的 `microsoft.web.webview2.1.0.3537.50.nupkg`。
 
-如需为自己的电脑私下制作专用包，可在本地 `assets/syncthing-peer.json` 放置同格式资料。该文件已在 Git 忽略规则内。
+两端首次运行时各自生成设备 ID。配对和共享目录的操作见[使用指南](docs/usage.md)。

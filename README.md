@@ -1,22 +1,17 @@
-# 灵感（Lingan）Android App
+# 灵感 · InboxCapture
 
-灵感是一款 Android 10 及以上可用的本地收纳应用。在 B 站、抖音、小红书或微信公众号复制链接后，可在悬浮窗确认保存，也可以在首页点「手动添加」，粘贴链接后点「确定」。应用按日期保存 Markdown 笔记和配图，可以直接用 Obsidian 阅读。
+刷到值得留的视频或文章，复制链接，顺手记下你想弄懂的问题。手机收下的笔记会同步到电脑，之后可以交给 Codex 查证，整理成报告。
 
-## 手机和电脑文件夹同步
+| ① 看到教程 | ② 手机收纳 | ③ 电脑接收 | ④ 拿到报告 |
+| --- | --- | --- | --- |
+| 比如在 B 站看到[西高君的 Blender 教程](https://www.bilibili.com/video/BV1T8aD6qEeg/)，复制视频链接。 | 可以直接收纳，也可以写下「这口井做成道具，近看也能用吗？」想留住画面时点相机。横屏时浮窗缩在右上角。 | 手机和 Windows 电脑配对后，笔记和可选截图会出现在所选文件夹的当天日期目录里。 | 可设置 Codex 每天凌晨 3 点复核昨天的收纳，另存报告。这次照着教程复做了水井，中景可用，推到特写时还需要修屋瓦。 |
+| [观看原教程 ↗](https://www.bilibili.com/video/BV1T8aD6qEeg/) | [<img src="docs/images/capture-landscape.png" width="155" alt="手机横屏收纳浮窗">](docs/images/capture-landscape.png) [<img src="docs/images/inbox.png" width="55" alt="手机按日期排列的收纳列表">](docs/images/inbox.png) | [![电脑同步文件夹设置](docs/images/desktop-sync.png)](docs/images/desktop-sync.png) | [![原创场景与复做的水井模型对照](docs/images/well-comparison.jpg)](docs/images/well-comparison.jpg) |
 
-「收纳设置 → 连接电脑」内置 Syncthing。电脑运行 Syncthing，手机选择可读写的收纳目录，例如 `test`。[电脑端下载](https://syncthing.net/downloads/)
+```mermaid
+flowchart LR
+    A[复制原帖链接] --> B[手机收纳]
+    B --> C[同步到电脑日期文件夹]
+    C -->|启用定时复核| D[生成独立报告]
+```
 
-1. 首次配对时，手机和电脑连接同一个局域网。通用构建需要先把电脑的配对信息放进手机所选目录的 `release/syncthing-peer.json`。格式见[构建说明](README-BUILD.md#首次配对资料)。
-2. 在手机粘贴电脑的完整设备 ID。在电脑接受新设备，并向它共享现有的收纳目录。手机确认接管。若此前用了独立版 Syncthing 同步这个手机目录，请在接管前暂停独立版的这项共享。
-3. 「同步方式」以手机为准。「只读」接收电脑的改动，「只写」向电脑发送改动，「读+写」互传。双向同步也会传递删除操作。
-4. 配对后可使用其他 WiFi 或移动数据同步。两端优先直连，必要时通过公共中继传输端到端加密的数据。电脑锁屏时保持唤醒、联网并运行 Syncthing。手机需要长期后台同步时，开启「后台同步」，并按页面提示调整系统电池设置。[Syncthing 中继说明](https://docs.syncthing.net/users/relaying.html)
-
-需要电脑定期整理收纳时，可在 Agent 中使用[定时任务模板](templates/agent-scheduled-task.md)。
-
-## 从收纳文件夹更新
-
-将同一签名、版本号更高的 APK 放入共享目录的 `release/`。手机收到文件后，打开「收纳设置 → 检查更新」查看版本，点「确认更新」开始安装。首次安装可能需要按 Android 提示授权。
-
-## 构建
-
-使用 `./build.sh` 构建。开发环境、签名、内置依赖校验及首次配对资料见[构建说明](README-BUILD.md)。
+[配对与使用](docs/usage.md) · [构建 Android 和 Windows 客户端](README-BUILD.md) · [Codex 定时复核模板](templates/agent-scheduled-task.md)
