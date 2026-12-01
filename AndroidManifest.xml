@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.zao.inspirationbox"
-    android:versionCode="23"
-    android:versionName="0.15-test">
+    android:versionCode="32"
+    android:versionName="0.23-test">
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
 
@@ -29,6 +29,7 @@
         <package android:name="com.ss.android.ugc.aweme.lite" />
         <package android:name="com.tencent.mm" />
         <package android:name="tv.danmaku.bili" />
+        <package android:name="com.google.android.youtube" />
     </queries>
 
     <application
@@ -62,6 +63,7 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
         <activity android:name="com.zao.inboxcapture.ComputerSyncActivity" android:exported="false" />
+        <activity android:name="com.zao.inboxcapture.MonitorPlatformsActivity" android:exported="false" />
         <service android:name="com.zao.inboxcapture.SyncService" android:exported="false"
             android:foregroundServiceType="dataSync" />
         <receiver

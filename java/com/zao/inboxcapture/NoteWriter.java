@@ -33,6 +33,12 @@ public final class NoteWriter {
             Pattern.compile("/(?:video/(?:BV[A-Z0-9]+|av[0-9]+)|bangumi/play/(?:ep|ss)[0-9]+)/?",
                     Pattern.CASE_INSENSITIVE);
     private static final Pattern BILIBILI_SHORT_PATH = Pattern.compile("/[A-Za-z0-9]+/?");
+    private static final String YOUTUBE_VIDEO_ID = "[A-Za-z0-9_-]{11}";
+    private static final Pattern YOUTUBE_SHORT_LINK = Pattern.compile("/" + YOUTUBE_VIDEO_ID + "/?");
+    private static final Pattern YOUTUBE_VIDEO_PATH =
+            Pattern.compile("/(?:shorts|live|embed|v)/" + YOUTUBE_VIDEO_ID + "/?");
+    private static final Pattern YOUTUBE_WATCH_ID =
+            Pattern.compile("(?:^|&)v=" + YOUTUBE_VIDEO_ID + "(?:&|$)");
     private static final Pattern EMBED_SHOT_PATTERN = Pattern.compile(
             "!\\[\\[([^\\]\\r\\n]+\\.(?:jpg|jpeg|png|webp))\\]\\]"
                     + "|!\\[[^\\]\\r\\n]*\\]\\(([^)\\r\\n]+\\.(?:jpg|jpeg|png|webp))\\)",
@@ -146,6 +152,18 @@ public final class NoteWriter {
                     && BILIBILI_VIDEO_PATH.matcher(path).matches()) {
                 return "bilibili";
             }
+            if (host.equals("youtu.be") && YOUTUBE_SHORT_LINK.matcher(path).matches()) {
+                return "youtube";
+            }
+            if (host.equals("youtube.com") || host.equals("www.youtube.com")
+                    || host.equals("m.youtube.com") || host.equals("music.youtube.com")) {
+                if (YOUTUBE_VIDEO_PATH.matcher(path).matches()) return "youtube";
+                String query = uri.getRawQuery();
+                if (("/watch".equals(path) || "/watch/".equals(path))
+                        && query != null && YOUTUBE_WATCH_ID.matcher(query).find()) {
+                    return "youtube";
+                }
+            }
         }
         return "";
     }
@@ -162,6 +180,9 @@ public final class NoteWriter {
         }
         if ("bilibili".equals(platform)) {
             return "B 站";
+        }
+        if ("youtube".equals(platform)) {
+            return "YouTube";
         }
         return platform;
     }

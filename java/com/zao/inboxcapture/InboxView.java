@@ -64,9 +64,9 @@ public final class InboxView extends FrameLayout {
         boolean isOldInstalled();
         void onOpenOverlaySettings();
         void onOpenAccessibilitySettings();
+        void onOpenMonitorPlatforms();
         void onOpenBatterySettings();
         void onPickFolder();
-        void onTestPopup();
         void onCheckUpdate();
         void onConnectComputer();
         void onCleanupOldVersion();
@@ -226,10 +226,12 @@ public final class InboxView extends FrameLayout {
     }
 
     private void updateStatus(boolean overlay, boolean accessibility, String folder) {
-        boolean ready = overlay && accessibility && NoteWriter.FOLDER_NAME.equals(folder);
-        statusDot.setBackground(UiKit.roundRect(getContext(), ready ? 0xFF24765A : UiKit.WARN_AMBER, 8));
-        statusLabel.setText(ready ? "自动收纳已开启" : "自动收纳待设置 ›");
-        statusLabel.setTextColor(ready ? UiKit.PAPER_INK : 0xFFA53822);
+        boolean monitoring = Prefs.hasMonitoredPlatforms(getContext());
+        boolean ready = monitoring && overlay && accessibility && NoteWriter.FOLDER_NAME.equals(folder);
+        int dotColor = !monitoring ? UiKit.PAPER_IDLE : ready ? 0xFF24765A : UiKit.WARN_AMBER;
+        statusDot.setBackground(UiKit.roundRect(getContext(), dotColor, 8));
+        statusLabel.setText(!monitoring ? "自动收纳已关闭 ›" : ready ? "自动收纳已开启" : "自动收纳待设置 ›");
+        statusLabel.setTextColor(!monitoring ? UiKit.PAPER_SECOND : ready ? UiKit.PAPER_INK : 0xFFA53822);
         statusBar.setOnClickListener(ready ? null : v -> openSettingsSheet());
         statusBar.setClickable(!ready);
         folderLabel.setText(folder.isEmpty() ? "未选择" : folder);
@@ -853,6 +855,7 @@ public final class InboxView extends FrameLayout {
         if ("douyin".equals(platform)) return "在抖音打开原文 ↗";
         if ("wechat".equals(platform)) return "打开公众号原文 ↗";
         if ("bilibili".equals(platform)) return "在 B 站打开原文 ↗";
+        if ("youtube".equals(platform)) return "在 YouTube 打开视频 ↗";
         return "打开原文链接 ↗";
     }
 
@@ -865,6 +868,8 @@ public final class InboxView extends FrameLayout {
             preferredPkgs = new String[]{"com.ss.android.ugc.aweme", "com.ss.android.ugc.aweme.lite"};
         } else if ("bilibili".equals(platform)) {
             preferredPkgs = new String[]{"tv.danmaku.bili"};
+        } else if ("youtube".equals(platform)) {
+            preferredPkgs = new String[]{"com.google.android.youtube"};
         } else {
             preferredPkgs = new String[0];
         }
@@ -1252,9 +1257,12 @@ public final class InboxView extends FrameLayout {
                 overlay ? enabled : action, host::onOpenOverlaySettings, false);
         addSetting(rows, dialog, "accessibility", "无障碍监听", access ? "已开启" : "去开启",
                 access ? enabled : action, host::onOpenAccessibilitySettings, true);
+        int selected = Prefs.monitoredPlatformCount(ctx);
+        addSetting(rows, dialog, "platforms", "监听平台", "已选 " + selected + " 项",
+                UiKit.PAPER_SECOND, host::onOpenMonitorPlatforms, true);
         boolean batteryExempt = SyncPowerSettings.isExempt(ctx);
-        addSetting(rows, dialog, "battery", "后台运行", batteryExempt ? "已关闭电池优化" : "去设置",
-                batteryExempt ? enabled : UiKit.PAPER_SECOND, host::onOpenBatterySettings, true);
+        addSetting(rows, dialog, "battery", "后台运行", batteryExempt ? "已打开" : "去授权",
+                batteryExempt ? enabled : action, host::onOpenBatterySettings, true);
         addSetting(rows, dialog, "folder", "收纳目录", folderAvailable ? folder : "选择目录",
                 folderAvailable ? UiKit.PAPER_SECOND : action, host::onPickFolder, true);
         addSetting(rows, dialog, "computer", "连接电脑", SyncPairing.summary(ctx),
@@ -1267,8 +1275,6 @@ public final class InboxView extends FrameLayout {
         }
         addSetting(rows, dialog, "update", "检查更新", installedVersion,
                 UiKit.PAPER_SECOND, host::onCheckUpdate, true);
-        addSetting(rows, dialog, "preview", "弹窗预览", "",
-                UiKit.PAPER_SECOND, host::onTestPopup, true);
         if (host.isOldInstalled()) {
             addSetting(rows, dialog, "remove", "清理旧版", "去卸载",
                     UiKit.DANGER_RED, host::onCleanupOldVersion, true);
@@ -1351,6 +1357,7 @@ public final class InboxView extends FrameLayout {
         if ("douyin".equals(platform)) return UiKit.DOT_DY;
         if ("wechat".equals(platform)) return UiKit.DOT_WX;
         if ("bilibili".equals(platform)) return UiKit.DOT_BILI;
+        if ("youtube".equals(platform)) return 0xFFFF0033;
         return UiKit.CORAL_END;
     }
 

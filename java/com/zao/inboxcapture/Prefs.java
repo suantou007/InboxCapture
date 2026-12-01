@@ -7,6 +7,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /** 本地偏好和收纳记录（全部本地 SharedPreferences，不联网）。 */
@@ -21,7 +23,9 @@ public final class Prefs {
     private static final String KEY_PLAT_DY = "plat_dy";
     private static final String KEY_PLAT_WX = "plat_wx";
     private static final String KEY_PLAT_BILI = "plat_bili";
-
+    private static final String KEY_MONITOR_PREFIX = "monitor_platform_";
+    static final List<String> MONITOR_PLATFORMS = Collections.unmodifiableList(Arrays.asList(
+            "douyin", "xiaohongshu", "wechat", "bilibili", "youtube"));
 
     public static final class CaptureRecord {
         public final String platform;
@@ -69,6 +73,28 @@ public final class Prefs {
         return context.getSharedPreferences(NAME, Context.MODE_PRIVATE);
     }
 
+    static boolean isPlatformMonitored(Context context, String platform) {
+        return MONITOR_PLATFORMS.contains(platform)
+                && prefs(context).getBoolean(KEY_MONITOR_PREFIX + platform, true);
+    }
+
+    static void setPlatformMonitored(Context context, String platform, boolean monitored) {
+        if (!MONITOR_PLATFORMS.contains(platform)) return;
+        prefs(context).edit().putBoolean(KEY_MONITOR_PREFIX + platform, monitored).apply();
+    }
+
+    static int monitoredPlatformCount(Context context) {
+        int count = 0;
+        for (String platform : MONITOR_PLATFORMS) {
+            if (isPlatformMonitored(context, platform)) count++;
+        }
+        return count;
+    }
+
+    static boolean hasMonitoredPlatforms(Context context) {
+        return monitoredPlatformCount(context) != 0;
+    }
+
     public static String treeUri(Context context) {
         return prefs(context).getString(KEY_TREE, "");
     }
@@ -108,15 +134,8 @@ public final class Prefs {
                                      String docUri, String shotName, String url) {
         SharedPreferences p = prefs(context);
         SharedPreferences.Editor ed = p.edit();
-        if ("xiaohongshu".equals(platform)) {
-            ed.putInt(KEY_PLAT_XHS, p.getInt(KEY_PLAT_XHS, 0) + 1);
-        } else if ("douyin".equals(platform)) {
-            ed.putInt(KEY_PLAT_DY, p.getInt(KEY_PLAT_DY, 0) + 1);
-        } else if ("wechat".equals(platform)) {
-            ed.putInt(KEY_PLAT_WX, p.getInt(KEY_PLAT_WX, 0) + 1);
-        } else if ("bilibili".equals(platform)) {
-            ed.putInt(KEY_PLAT_BILI, p.getInt(KEY_PLAT_BILI, 0) + 1);
-        }
+        String counter = counterKey(platform);
+        if (counter != null) ed.putInt(counter, p.getInt(counter, 0) + 1);
         try {
             JSONArray old = new JSONArray(p.getString(KEY_CAPTURE_FEED, "[]"));
             JSONArray next = new JSONArray();
@@ -174,15 +193,8 @@ public final class Prefs {
             if (count > 0) {
                 ed.putInt(KEY_COUNT, count - 1);
             }
-            if ("xiaohongshu".equals(target.platform)) {
-                ed.putInt(KEY_PLAT_XHS, Math.max(0, p.getInt(KEY_PLAT_XHS, 0) - 1));
-            } else if ("douyin".equals(target.platform)) {
-                ed.putInt(KEY_PLAT_DY, Math.max(0, p.getInt(KEY_PLAT_DY, 0) - 1));
-            } else if ("wechat".equals(target.platform)) {
-                ed.putInt(KEY_PLAT_WX, Math.max(0, p.getInt(KEY_PLAT_WX, 0) - 1));
-            } else if ("bilibili".equals(target.platform)) {
-                ed.putInt(KEY_PLAT_BILI, Math.max(0, p.getInt(KEY_PLAT_BILI, 0) - 1));
-            }
+            String counter = counterKey(target.platform);
+            if (counter != null) ed.putInt(counter, Math.max(0, p.getInt(counter, 0) - 1));
             if (target.fileName.equals(p.getString(KEY_LAST, ""))) {
                 ed.putString(KEY_LAST, newFirstFile);
             }
@@ -192,12 +204,17 @@ public final class Prefs {
     }
 
     public static int platformCount(Context context, String platform) {
-        SharedPreferences p = prefs(context);
-        if ("xiaohongshu".equals(platform)) return p.getInt(KEY_PLAT_XHS, 0);
-        if ("douyin".equals(platform)) return p.getInt(KEY_PLAT_DY, 0);
-        if ("wechat".equals(platform)) return p.getInt(KEY_PLAT_WX, 0);
-        if ("bilibili".equals(platform)) return p.getInt(KEY_PLAT_BILI, 0);
-        return 0;
+        String counter = counterKey(platform);
+        return counter == null ? 0 : prefs(context).getInt(counter, 0);
+    }
+
+    private static String counterKey(String platform) {
+        if ("xiaohongshu".equals(platform)) return KEY_PLAT_XHS;
+        if ("douyin".equals(platform)) return KEY_PLAT_DY;
+        if ("wechat".equals(platform)) return KEY_PLAT_WX;
+        if ("bilibili".equals(platform)) return KEY_PLAT_BILI;
+        if ("youtube".equals(platform)) return "plat_youtube";
+        return null;
     }
 
     public static List<CaptureRecord> recentCaptures(Context context) {

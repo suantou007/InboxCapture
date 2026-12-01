@@ -50,15 +50,12 @@ public final class PopupController {
     private PopupController() {}
 
     public static void show(final Context context, final String forcedText) {
-        show(context, forcedText, null, false);
+        show(context, forcedText, null);
     }
 
-    public static void show(final Context context, final String forcedText, final boolean force) {
-        show(context, forcedText, null, force);
-    }
-
-    public static boolean shouldShow(String text) {
-        if (text == null || text.trim().isEmpty()) {
+    public static boolean shouldShow(Context context, String text) {
+        String url = NoteWriter.findSupportedUrl(text);
+        if (url == null || !Prefs.isPlatformMonitored(context, NoteWriter.platformOf(url))) {
             return false;
         }
         String hash = clipHash(text);
@@ -70,17 +67,17 @@ public final class PopupController {
     }
 
     public static void show(final Context context, final String forcedText,
-                            final CapturedShot shot, final boolean force) {
+                            final CapturedShot shot) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             MAIN.post(new Runnable() {
                 @Override
                 public void run() {
-                    show(context, forcedText, shot, force);
+                    show(context, forcedText, shot);
                 }
             });
             return;
         }
-        if (!force && !shouldShow(forcedText)) {
+        if (!shouldShow(context, forcedText)) {
             ShotStore.delete(shot);
             return;
         }
@@ -466,7 +463,7 @@ public final class PopupController {
         String url = NoteWriter.findSupportedUrl(text);
         if (url == null) {
             platDot.setBackground(UiKit.roundRect(app, UiKit.PAPER_MUTED, 999));
-            tagTxt.setText("未识别到 B 站、抖音、小红书或公众号链接");
+            tagTxt.setText("未识别到支持的链接");
             preview.setText(compact(text, 120));
             save.setEnabled(false);
             save.setVisibility(View.GONE);

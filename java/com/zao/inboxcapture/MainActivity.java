@@ -29,8 +29,7 @@ import java.util.List;
 public class MainActivity extends Activity implements InboxView.Host {
     private static final int REQ_TREE = 42;
     private static final int REQ_UPDATE_SOURCES = 43;
-    private static final String SAMPLE =
-            "小红书 用 AI 把老照片做成温暖微缩 3D 小房间，完整节点拆解 http://xhslink.com/a/AbCdEf";
+    private static final int REQ_MONITOR_PLATFORMS = 44;
     private static final String OLD_PACKAGE = "com.zao.inboxcapture";
 
     private InboxView inboxView;
@@ -172,7 +171,7 @@ public class MainActivity extends Activity implements InboxView.Host {
     private void saveAddedLink(AlertDialog dialog, EditText input) {
         String text = input.getText().toString().trim();
         if (NoteWriter.findSupportedUrl(text) == null) {
-            input.setError("请粘贴 B 站、抖音、小红书或公众号链接");
+            input.setError("请粘贴 B 站、YouTube、抖音、小红书或公众号的内容链接");
             return;
         }
         input.setError(null);
@@ -274,6 +273,11 @@ public class MainActivity extends Activity implements InboxView.Host {
     @Override
     public void onOpenBatterySettings() {
         reopenAfterPowerSettings = SyncPowerSettings.open(this);
+    }
+
+    @Override
+    public void onOpenMonitorPlatforms() {
+        startActivityForResult(new Intent(this, MonitorPlatformsActivity.class), REQ_MONITOR_PLATFORMS);
     }
 
     /** 若用户通过 ADB 授予了 WRITE_SECURE_SETTINGS，则在掉线时自动静默重新开启无障碍。 */
@@ -397,15 +401,6 @@ public class MainActivity extends Activity implements InboxView.Host {
     }
 
     @Override
-    public void onTestPopup() {
-        if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "请先开启悬浮窗权限", Toast.LENGTH_LONG).show();
-            return;
-        }
-        PopupController.show(this, SAMPLE, true);
-    }
-
-    @Override
     public void onCleanupOldVersion() {
         if (isOldInstalled()) {
             Intent delete = new Intent(Intent.ACTION_DELETE,
@@ -443,6 +438,10 @@ public class MainActivity extends Activity implements InboxView.Host {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_MONITOR_PLATFORMS) {
+            inboxView.openSettingsSheet();
+            return;
+        }
         if (requestCode == REQ_UPDATE_SOURCES) {
             if (pendingUpdate == null || !awaitingInstallPermission) {
                 Toast.makeText(this, "请重新检查更新", Toast.LENGTH_SHORT).show();
