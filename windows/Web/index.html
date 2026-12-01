@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="lingan-token" content="__LINGAN_TOKEN__">
+  <meta name="color-scheme" content="light">
+  <title>灵感 · 同步链接</title>
+  <style>
+    :root{--paper:#f8f7f3;--sheet:#fff;--ink:#22231f;--secondary:#61635a;--line:#e1e1d8;--soft:#f6f6f0;--accent:#ac442e;--tint:#f8ece6;--green:#34674e;--red:#923b2a;--sans:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+    *{box-sizing:border-box}
+    [hidden]{display:none!important}
+    body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--sans)}
+    button,input,select{color:inherit;font:inherit}
+    button{border:0;background:none;cursor:pointer}button:disabled{cursor:default;opacity:.46}
+    button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #af543c;outline-offset:3px}
+    .shell{max-width:1000px;width:calc(100% - 64px);margin:auto}
+    header{border-bottom:1px solid var(--line);background:#fdfcf9}
+    header .shell{min-height:66px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .brand{display:inline-flex;align-items:center;gap:10px;font-weight:700;font-size:21px}
+    .logo{width:30px;height:30px;border-radius:8px;background:var(--accent);position:relative}
+    .logo:before,.logo:after{content:"";position:absolute;border-radius:2px;background:#fff8ea;width:3px;transform:rotate(-20deg)}
+    .logo:before{height:14px;left:11px;top:10px}.logo:after{height:9px;left:19px;top:7px}
+    .status,.badge{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px;color:var(--secondary)}
+    .status:before,.badge:before{content:"";width:7px;height:7px;border-radius:50%;background:#95968a;flex:none}
+    .service-controls,.connection-toggle{display:inline-flex;align-items:center;gap:12px}
+    .service-controls{flex-wrap:wrap;justify-content:flex-end;gap:8px 16px}
+    .connection-toggle{gap:7px;min-height:36px;padding:3px 0;font-size:14px;font-weight:600}
+    .switch-track{display:block;width:32px;height:18px;border-radius:20px;background:#86887d;position:relative}
+    .switch-track:after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;background:white;border-radius:50%}
+    .connection-toggle[aria-checked=true] .switch-track{background:var(--green)}
+    .connection-toggle[aria-checked=true] .switch-track:after{left:17px}
+    .ok:before{background:#4d8063}.progress:before{background:#af873c}.error:before{background:#b24a35}
+    main{padding:42px 0 44px}
+    .toolbar,.footer-line,.group-head,.line,.browse-nav,.end,.draft-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+    .toolbar{justify-content:space-between;margin-bottom:22px}h1,h2,h3,p{margin:0}
+    h1{font-size:clamp(30px,4vw,40px);letter-spacing:-.035em;line-height:1.2}
+    .btn{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:7px 14px;border:1px solid #d6d6ca;border-radius:8px;background:white;font-size:14px;font-weight:600;white-space:nowrap}
+    .btn:hover:not(:disabled){background:#f3f2eb}.primary{background:var(--accent);border-color:var(--accent);color:#fff}.primary:hover:not(:disabled){background:#943822}
+    .text{color:var(--accent);font-size:13px;font-weight:600;padding:4px 2px}.text:hover:not(:disabled){text-decoration:underline}.plus{font-size:21px;line-height:1;margin-right:6px}
+    #links{display:grid;gap:12px}
+    .card,.empty{border:1px solid var(--line);border-radius:12px;background:var(--sheet)}
+    .empty{text-align:center;color:var(--secondary);padding:40px 18px}
+    .row-head{display:flex;align-items:center;min-width:0;min-height:50px;padding:9px 14px 9px 24px;gap:10px}
+    .title-wrap{flex:1;min-width:0}
+    .name,.title-input{font:650 16px/1.5 var(--sans)}
+    .name{width:fit-content;max-width:100%;border-radius:3px;cursor:text;overflow-wrap:anywhere}
+    .name:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+    .title-input{display:block;width:100%;padding:3px 7px;border:1px solid #d3bcac;border-radius:5px;background:white}
+    .hint,.path,.autosave,.empty,.directory-note{color:var(--secondary);font-size:13px}
+    .badge{background:var(--soft);border-radius:99px;padding:4px 9px;font-size:12px}.badge.ok{color:var(--green);background:#eff6ee}
+    .dismiss{font-size:23px;color:var(--secondary);width:34px;height:34px;flex:none;border-radius:7px}.dismiss:hover{background:var(--soft);color:var(--red)}
+    .remove-panel{border-top:1px solid var(--line);background:#fff7f3;padding:12px 18px;color:var(--ink);font-size:14px}
+    .remove-panel .line{margin-top:7px}.remove-panel .btn{min-height:32px;padding:4px 10px}
+    .folder-problem,.remove-error{font-size:13px;color:var(--red)}
+    .editor{display:grid;gap:13px;padding:15px 24px 17px;border-top:1px solid var(--line)}
+    .parameter{display:grid;grid-template-columns:80px minmax(0,1fr);align-items:start;gap:9px}
+    .field-title{padding-top:9px;font-size:14px;font-weight:650}
+    .control{min-width:0}
+    .device-input{width:0;min-width:80px;flex:1;border:1px solid #cecec3;border-radius:7px;padding:8px 10px;background:#fff;min-height:38px;font:13px/1.5 Consolas,var(--sans)}
+    .device-input::placeholder{font-family:var(--sans)}
+    .drop{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 8px 5px 11px;min-height:44px;border:1px dashed #c5c4b8;border-radius:8px;background:#fafaf7}
+    .drop .btn{min-height:30px;padding:3px 10px;font-size:13px}
+    .phone-line,.connected-phone,.segmented{display:flex;align-items:center;gap:8px}
+    .connected-phone{min-width:0;min-height:38px;flex:1;flex-wrap:wrap;gap:5px 10px}
+    .phone-identity{min-width:0;flex:1 1 290px}
+    .phone-id{display:block;font:13px/1.55 Consolas,monospace;overflow-wrap:anywhere;user-select:all}
+    .phone-name{display:block;color:var(--secondary);font-size:12px;overflow-wrap:anywhere}
+    .copy-phone{white-space:nowrap}
+    .phone-help{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
+    .phone-status{color:var(--secondary);font-size:12px}
+    .unlink{flex:none;width:32px;height:32px;border-radius:6px;font-size:20px;line-height:1;color:#727269}
+    .unlink:hover:not(:disabled){background:#f4eee8;color:var(--red)}
+    .segmented{display:inline-flex;gap:2px;padding:3px;background:#f2f2eb;border:1px solid #e3e2d9;border-radius:8px;max-width:100%}
+    .segmented label{position:relative;cursor:pointer}
+    .segmented input{position:absolute;opacity:0;width:1px;height:1px}
+    .segmented span{display:block;padding:4px 15px;font-size:13px;border-radius:5px;color:#59594e;font-weight:600}
+    .segmented input:checked+span{color:#80351f;background:#fff;border:1px solid #d7c4b7;padding:3px 14px}
+    .segmented input:focus-visible+span{outline:2px solid var(--accent);outline-offset:1px}
+    .segmented input:disabled+span{opacity:.65;cursor:default}
+    .mode-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+    .drop.over{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--tint)}
+    .drop-path{font:14px/1.55 var(--sans);overflow-wrap:anywhere}.drop-path.placeholder{color:var(--secondary)}.id{font:12px/1.65 Consolas,monospace;overflow-wrap:anywhere}
+    .extra,.choices,.dir,.manual{margin-top:8px}.error-text,.title-error,.alert{color:var(--red);overflow-wrap:anywhere;font-size:13px}
+    .alert{padding:10px 13px;background:var(--tint);border-radius:8px;margin-bottom:14px}
+    .dir{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+    .browse-nav{padding:8px 10px;background:var(--soft);gap:9px}.browse-nav .path{min-width:60px;flex:1;overflow-wrap:anywhere}
+    .dir-list{max-height:230px;overflow:auto;padding:3px 10px}
+    .dir-row{display:flex;align-items:center;gap:8px;border-bottom:1px solid #efefe9}.dir-row:last-child{border:0}
+    .dir-name{display:flex;align-items:center;gap:10px;min-width:0;flex:1;padding:8px 2px;text-align:left;overflow-wrap:anywhere;font-size:14px}
+    .folder-icon{width:16px;height:11px;border:1.5px solid #a88b57;background:#f6e8bf;position:relative;border-radius:2px;flex:none;margin-top:2px}.folder-icon:before{content:"";position:absolute;left:0;top:-4px;width:7px;height:3px;border:1.5px solid #a88b57;border-bottom:0;background:#f6e8bf;border-radius:2px 2px 0 0}
+    .choices{padding:10px 12px;background:var(--soft);border-radius:8px}.choices button{display:block;text-align:left;overflow-wrap:anywhere}
+    .end{justify-content:space-between;gap:12px}.draft-tools{margin-left:auto}.autosave{font-size:12px}
+    .computer-info{margin-top:25px;border-top:1px solid var(--line);padding:14px 2px 0}
+    .footer-line{gap:8px 14px}.footer-label{font-size:13px;color:var(--secondary)}
+    .footer-line .id{flex:1;min-width:160px;color:var(--secondary);user-select:all}.footer-line button{white-space:nowrap}
+    .directory-note{padding:8px 2px}
+    @media(max-width:640px){.shell{width:calc(100% - 28px)}main{padding-top:28px}.toolbar{margin-bottom:17px}.editor{padding:16px 14px}.row-head{padding-left:14px;padding-right:7px}.parameter{grid-template-columns:1fr;gap:5px}.field-title{padding:0}.badge{font-size:11px}.footer-line .id{flex-basis:calc(100% - 80px)}.draft-tools{flex-wrap:wrap}.btn{padding:7px 11px}}
+  </style>
+</head>
+<body>
+  <header><div class="shell"><div class="brand"><span class="logo" aria-hidden="true"></span>灵感</div><div class="service-controls"><div id="service" class="status" role="status">正在读取状态</div><button id="connection-switch" class="connection-toggle" type="button" role="switch" aria-checked="false" disabled>电脑连接<span class="switch-track" aria-hidden="true"></span></button></div></div></header>
+  <main class="shell"><div class="toolbar"><h1>同步链接</h1><button id="add" class="btn primary" disabled><span class="plus" aria-hidden="true">+</span>新建链接</button></div>
+    <div id="alert" class="alert" role="alert" hidden></div>
+    <div id="links"></div><p id="empty" class="empty">正在读取链接…</p>
+    <footer class="computer-info"><div class="footer-line"><span class="footer-label">电脑 ID</span><span id="computer-id" class="id">正在读取…</span><button id="copy-id" class="text" disabled>复制 ID</button><button id="copy-pair" class="text" hidden>复制配对信息</button></div><p id="copy-fallback" class="id" tabindex="-1" hidden></p></footer>
+  </main>
+  <template id="row-template">
+    <article class="card"><div class="row-head">
+      <div class="title-wrap"><h2 class="name" tabindex="0" aria-keyshortcuts="F2 Enter" title="双击修改标题"></h2><input class="title-input" aria-label="链接标题" maxlength="120" autocomplete="off" hidden><p class="title-error" role="alert" hidden></p></div>
+      <span class="badge" hidden></span><button type="button" class="dismiss" title="移除整条草稿" aria-label="移除整条草稿" hidden>×</button></div>
+      <div class="remove-panel" hidden><p>从灵感移除此链接，保留本地文件。</p><p class="hint remove-scope" hidden>同目录的其他手机继续同步。</p><div class="line"><button type="button" class="btn remove-cancel">取消</button><button type="button" class="btn primary remove-confirm">移除链接</button></div><p class="remove-error" role="alert" hidden></p></div>
+      <div class="editor">
+        <div class="parameter"><div class="field-title">文件夹</div><div class="control">
+          <div class="drop"><span class="drop-path"></span><button type="button" class="btn computer" aria-expanded="false">此电脑</button></div>
+          <div class="dir" hidden><div class="browse-nav"><button type="button" class="text up">上一级</button><span class="path crumb"></span><button type="button" class="text use">选此文件夹</button></div><div class="dir-list"></div></div>
+          <div class="choices" hidden></div>
+        </div></div>
+        <div class="parameter"><label class="field-title phone-label">手机</label><div class="control">
+          <div class="phone-line"><input class="device-input" autocomplete="off" spellcheck="false" placeholder="粘贴手机设备 ID"><button type="button" class="btn primary confirm">确认连接</button><div class="connected-phone" hidden><div class="phone-identity"><span class="phone-id"></span><span class="phone-name" hidden></span></div><span class="status phone-state"></span><button type="button" class="text copy-phone" aria-label="复制手机设备 ID">复制 ID</button></div><button type="button" class="unlink" hidden>×</button></div>
+          <div class="phone-help"><span class="phone-status" aria-live="polite" hidden></span><button type="button" class="text pair-info" title="粘贴到手机的电脑连接卡片" hidden>复制电脑配对信息</button></div>
+        </div></div>
+        <div class="parameter"><div class="field-title type-label">同步方式</div><div class="control"><div class="mode-line"><div class="segmented" role="radiogroup">
+          <label title="只接收手机发来的文件"><input type="radio" value="receiveonly" aria-label="只读，电脑接收"><span>只读</span></label><label title="只从电脑向手机发送文件"><input type="radio" value="sendonly" aria-label="只写，电脑发送"><span>只写</span></label><label title="手机和电脑双向同步"><input type="radio" value="sendreceive" aria-label="读加写，双向同步"><span>读+写</span></label>
+        </div><button type="button" class="text pause" hidden></button><button type="button" class="btn save" hidden>保存更改</button></div><p class="hint extra scope" hidden></p></div></div>
+        <p class="folder-problem" hidden></p><div class="error-text" role="alert" hidden></div><div class="previous-share" hidden><button type="button" class="btn primary resume-previous">已暂停，继续连接</button></div><span class="autosave" aria-live="polite" hidden></span>
+      </div>
+    </article>
+  </template>
+  <script>
+    'use strict';
+    const $ = id => document.getElementById(id);
+    const token = document.querySelector('meta[name="lingan-token"]').content;
+    const modeNames = {sendreceive:'读+写',sendonly:'只写',receiveonly:'只读'};
+    let state={enabled:true,localId:'',pairLink:'',folders:[],hiddenFolders:[],devices:[],drafts:[]};
+    const rows=new Map(), dropRequests=new Map();
+    let revision=0, refreshSeq=0, requests=0, creating=false, changingConnection=false, online=false, serverReady=false, nextId=0;
+    function node(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;}
+    function button(text,cls,fn){const el=node('button',cls,text);el.type='button';el.onclick=fn;return el;}
+    function note(el,message){el.textContent=message||'';el.hidden=!message;}
+    function leaf(path){return path.replace(/[\\/]+$/,'').split(/[\\/]/).pop()||path;}
+    function normalizedId(value){const compact=value.toUpperCase().replace(/[-\s]/g,'');return /^[A-Z2-7]{56}$/.test(compact)?compact.match(/.{7}/g).join('-'):'';}
+    function getPeer(id){return state.devices.find(d=>d.id===id);}
+    function others(folder){return [...new Set((folder.devices||[]).filter(id=>id&&id!==state.localId))];}
+    function folderForPath(path){return state.folders.concat(state.hiddenFolders).find(f=>samePath(f.path,path));}
+    function samePath(a,b){const norm=p=>String(p||'').replace(/\//g,'\\').replace(/\\+$/,'').toLowerCase();return norm(a)===norm(b);}
+    async function api(route,body){
+      const options={cache:'no-store',credentials:'same-origin'};
+      if(body!==undefined){options.method='POST';options.headers={'Content-Type':'application/json','X-Lingan-Token':token};options.body=JSON.stringify(body);}
+      let res,data;
+      try{res=await fetch('api/'+route,options);}catch{throw Error('连接中断，请确认灵感电脑版正在运行。');}
+      try{data=await res.json();}catch{throw Error('同步服务暂时无法响应。');}
+      if(!res.ok||(body!==undefined&&data.error)){
+        const error=Error(data.error||'操作失败，请重试。');error.code=data.code;throw error;
+      }
+      return data;
+    }
+    async function write(route,body){
+      requests++;revision++;
+      try{return await api(route,body);}finally{requests--;revision++;}
+    }
+    function draftRecord(d){return {key:'draft:'+d.id,draft:true,id:d.id,folderId:'',oldDeviceId:'',title:d.title||'',pairedDeviceId:d.pairedDeviceId||'',path:d.path||'',deviceId:d.deviceId||'',type:d.type||'sendreceive'};}
+    function sharedRecord(f,peer){return {key:'folder:'+JSON.stringify([f.id,peer]),draft:false,id:'',folderId:f.id,oldDeviceId:peer,title:f.linkTitles&&f.linkTitles[peer]||'',path:f.path,deviceId:peer,type:f.type||'sendreceive',folder:f};}
+    // Keep a tab's last keystroke across a reload while its loopback write is in flight.
+    function pendingDraft(r,action) {
+      const key='lingan.pending.'+r.base.id;
+      try {
+        if(action==='set')sessionStorage.setItem(key,JSON.stringify(r.value));
+        else if(action==='clear')sessionStorage.removeItem(key);
+        else return JSON.parse(sessionStorage.getItem(key));
+      } catch {}
+      return null;
+    }
+    function descriptor(r) {
+      const f=r.base.folder;
+      if(r.base.draft)return ['草稿',''];
+      if(!state.enabled)return ['',''];
+      if(!r.base.oldDeviceId)return ['待共享',''];
+      if(f.paused)return ['已暂停',''];
+      if(f.state==='error'||f.state==='stopped')return ['同步异常','error'];
+      if(f.state==='syncing')return ['正在同步','ok'];
+      if(f.state==='scanning'||f.state==='scan-waiting')return ['正在扫描','progress'];
+      if(f.state==='sync-waiting'||f.state==='sync-preparing')return ['等待同步','progress'];
+      return ['',''];
+    }
+    function header(r) {
+      const base=r.base;
+      const [label,cls]=descriptor(r);
+      const badge=r.at('badge');
+      badge.textContent=label;badge.hidden=!label;badge.className='badge '+cls;
+      const path=base.draft?r.value.path:base.path;
+      r.at('name').textContent=base.title||(base.folder&&base.folder.label)||(path?leaf(path):'新链接');
+      const dismiss=r.at('dismiss');
+      dismiss.hidden=false;dismiss.title=base.draft?'移除整条草稿':'移除此链接';dismiss.setAttribute('aria-label',dismiss.title);
+      const problem=state.enabled&&base.folder&&base.folder.problem;
+      note(r.at('folder-problem'),/folder marker missing/i.test(problem||'')?'共享目录标记缺失，文件夹同步已停止。':problem);
+    }
+    function bindTitle(r) {
+      const name=r.at('name'), input=r.at('title-input');
+      function begin() {
+        if(r.locked||r.titleEditing)return;
+        r.titleEditing=true;
+        r.titleStart=name.textContent;
+        input.value=r.titleStart;
+        name.hidden=true;input.hidden=false;
+        input.focus();input.select();
+      }
+      name.ondblclick=begin;
+      name.onkeydown=e=>{
+        if(e.key==='F2'||e.key==='Enter'){e.preventDefault();begin();}
+      };
+      input.oncompositionstart=()=>{r.titleComposing=true;};
+      input.oncompositionend=()=>{
+        r.titleComposing=false;
+        if(document.activeElement!==input&&r.titleEditing)commitTitle(r,false);
+      };
+      input.oninput=()=>note(r.at('title-error'),'');
+      input.onkeydown=e=>{
+        if(e.isComposing||r.titleComposing||e.keyCode===229)return;
+        if(e.key==='Enter'){e.preventDefault();commitTitle(r,true);}
+        if(e.key==='Escape'&&!r.titleSave){e.preventDefault();endTitle(r,true);}
+      };
+      input.onblur=()=>{
+        if(r.dom.isConnected&&r.titleEditing&&!r.titleComposing)commitTitle(r,false);
+      };
+    }
+    function endTitle(r,focus) {
+      r.titleEditing=false;r.titleComposing=false;
+      const input=r.at('title-input'),name=r.at('name');
+      const restore=focus&&document.activeElement===input;
+      input.hidden=true;input.readOnly=false;name.hidden=false;
+      note(r.at('title-error'),'');header(r);
+      if(restore)name.focus();
+    }
+    async function commitTitle(r,focus) {
+      if(r.titleSave)return r.titleSave;
+      if(!r.titleEditing)return true;
+      if(r.titleComposing)return false;
+      const input=r.at('title-input');
+      if(input.value===r.titleStart){endTitle(r,focus);return true;}
+      const title=input.value.trim();
+      if(title.length>120){note(r.at('title-error'),'标题最多 120 个字符。');return false;}
+      const b=r.base;
+      input.readOnly=true;
+      r.titleSave=(async()=>{
+        try {
+          const result=await write('rename-link',{draftId:b.id,folderId:b.folderId,deviceId:b.oldDeviceId,title});
+          r.base.title=result.title||'';
+          endTitle(r,focus);return true;
+        } catch(err) {
+          input.readOnly=false;note(r.at('title-error'),err.message);return false;
+        } finally {r.titleSave=null;}
+      })();
+      return r.titleSave;
+    }
+    function configuredId(r) {
+      return r.base.draft?r.base.pairedDeviceId:r.base.oldDeviceId;
+    }
+    function shareRequest(r,id){
+      const body={folderId:r.base.folderId,oldDeviceId:r.base.oldDeviceId,path:r.value.path,deviceId:id,type:r.value.type};
+      if(r.base.draft)body.draftId=r.base.id;
+      return body;
+    }
+    function editorState(r) {
+      const base=r.base,v=r.value;
+      const knownFolder=folderForPath(v.path);
+      const many=knownFolder&&others(knownFolder).length>1;
+      const different=knownFolder&&(base.draft||knownFolder.id!==base.folderId);
+      const inherited=many||(different&&others(knownFolder).length>0);
+      const scope=r.at('scope');
+      scope.hidden=!inherited;
+      if(inherited)scope.textContent=many?'同步方式与暂停状态适用于此文件夹的所有链接。':'此文件夹已有共享，沿用它的同步方式。';
+      for(const radio of r.modes){
+        radio.disabled=!!inherited||r.locked;
+        radio.checked=radio.value===v.type;
+      }
+      // Device registration and a live connection are distinct. Keep a replacement
+      // being typed visible even if the formerly paired phone comes online.
+      const linked=configuredId(r);
+      const peer=linked&&getPeer(linked);
+      const same=!!linked && normalizedId(v.deviceId)===linked;
+      const connected=!!(online&&peer&&peer.connected&&!peer.pending&&!peer.paused);
+      const showOnline=connected&&same;
+      const showIdentity=same&&(showOnline||!state.enabled);
+      const startsShare=base.draft&&same&&!!v.path;
+      const editedSettings=!base.draft&&same&&(!samePath(v.path,base.path)||v.type!==base.type);
+      const name=peer&&peer.name&&peer.name!==linked&&!/^(?:手机|localhost(?:\.localdomain)?|unknown|android)$/i.test(peer.name)?peer.name:'';
+      r.input.hidden=showIdentity;r.input.disabled=r.locked;
+      r.at('connected-phone').hidden=!showIdentity;
+      if(r.at('phone-id').textContent!==linked)r.at('phone-id').textContent=linked;
+      note(r.at('phone-name'),name);
+      const phoneState=r.at('phone-state');
+      phoneState.textContent=showOnline?'在线':'连接已关闭';phoneState.className='status phone-state'+(showOnline?' ok':'');
+      const waiting=r.at('phone-status');
+      if(connected)r.confirmedNotice='';
+      waiting.hidden=!linked||connected||!state.enabled;
+      let status='';
+      if(!waiting.hidden){
+        if(!online)status='暂时无法读取手机状态';
+        else if(peer&&peer.paused)status=r.confirmedNotice===linked?'已确认，手机设备已暂停':'手机设备已暂停';
+        else status=r.confirmedNotice===linked?'已确认，等待手机连接':base.draft?'等待手机连接':'手机离线';
+      }
+      if(waiting.textContent!==status)waiting.textContent=status;
+      r.at('pair-info').hidden=!same||!online||connected||!state.pairLink||!!(peer&&peer.paused);
+      const confirm=r.at('confirm');
+      confirm.hidden=showIdentity;
+      confirm.textContent=startsShare?'开始共享':editedSettings?'保存更改':same&&online&&!connected?'重新邀请':'确认连接';
+      confirm.disabled=r.locked||!online||!v.deviceId.trim();
+      const unlink=r.at('unlink');
+      unlink.hidden=!linked&&!v.deviceId;
+      unlink.disabled=r.locked||!serverReady||!!(!base.draft&&linked&&!online);
+      unlink.title=linked?'仅解除此链接的手机配对':'清除输入的手机 ID';
+      unlink.setAttribute('aria-label',unlink.title);
+      const saveButton=r.at('save');
+      saveButton.hidden=!(showOnline&&startsShare)&&!editedSettings;
+      if(editedSettings&&!showOnline)saveButton.hidden=true; // The inline action also saves these changes.
+      saveButton.textContent=startsShare?'开始共享':'保存更改';
+      saveButton.disabled=r.locked||!online;
+      if(r.previousShare && r.previousShare!==JSON.stringify(shareRequest(r,normalizedId(v.deviceId)))){
+        r.previousShare=null;note(r.at('error-text'),'');
+      }
+      r.at('previous-share').hidden=!r.previousShare;
+      r.at('resume-previous').disabled=r.locked||!online;
+      if(r.previousShare){confirm.hidden=true;saveButton.hidden=true;}
+      const pause=r.at('pause');
+      pause.hidden=base.draft||!base.oldDeviceId;
+      pause.disabled=r.locked||!online;
+      if(!pause.hidden)pause.textContent=(base.folder.paused?'继续':'暂停')+(others(base.folder).length>1?'整个文件夹':'同步');
+      const canRemove=serverReady&&(base.draft||online);
+      r.at('dismiss').disabled=r.locked||!canRemove;
+      const askRemove=!!r.askRemove&&!base.draft;
+      r.at('remove-panel').hidden=!askRemove;
+      r.at('editor').inert=askRemove;
+      r.at('remove-scope').hidden=!askRemove||others(base.folder).length<2;
+      r.at('remove-confirm').disabled=r.locked||!online;
+      r.at('remove-cancel').disabled=r.locked;
+      r.at('computer').disabled=r.locked||!serverReady;
+      for(const el of r.dom.querySelectorAll('.dir button,.choices button'))el.disabled=r.locked;
+    }
+    function paintValue(r) {
+      const v=r.value,preview=r.at('drop-path');
+      preview.textContent=v.path||'拖入文件夹，或从此电脑选择';
+      preview.className='drop-path'+(v.path?'':' placeholder');
+      if(r.input.value!==v.deviceId)r.input.value=v.deviceId;
+      editorState(r);
+    }
+    function createRow(item) {
+      const dom=$('row-template').content.firstElementChild.cloneNode(true),uid='link-'+(++nextId);
+      const r={dom,base:item,value:{path:item.path,deviceId:item.deviceId,type:item.type},
+        dirty:false,locked:false,seq:0,saved:0,queue:null,epoch:0,dirSeq:0,dirPath:'',dirParent:''};
+      r.at=cls=>dom.querySelector('.'+cls);r.input=r.at('device-input');
+      r.modes=Array.from(dom.querySelectorAll('.segmented input'));
+      r.input.id=uid+'-phone';r.at('phone-label').htmlFor=r.input.id;
+      r.at('type-label').id=uid+'-mode';r.at('segmented').setAttribute('aria-labelledby',r.at('type-label').id);
+      for(const radio of r.modes){
+        radio.name=uid+'-mode';
+        radio.onchange=()=>{if(radio.checked)setValue(r,'type',radio.value);};
+      }
+      bindTitle(r);
+      r.at('dismiss').onclick=()=>{
+        if(r.base.draft){discard(r);return;}
+        r.askRemove=!r.askRemove;note(r.at('remove-error'),'');editorState(r);
+        if(r.askRemove)r.at('remove-cancel').focus();
+      };
+      r.at('remove-cancel').onclick=()=>{r.askRemove=false;editorState(r);r.at('dismiss').focus();};
+      r.at('remove-confirm').onclick=()=>removeLink(r);
+      r.at('save').onclick=()=>confirmPhone(r);
+      r.at('confirm').onclick=()=>confirmPhone(r);
+      r.at('resume-previous').onclick=()=>confirmPhone(r,true);
+      r.at('unlink').onclick=()=>unpairPhone(r);
+      copyControl(r.at('copy-phone'),()=>configuredId(r),r.at('phone-id'));
+      copyControl(r.at('pair-info'),()=>state.pairLink);
+      r.at('pause').onclick=()=>pause(r);
+      r.at('computer').onclick=()=>r.at('dir').hidden?listDir(r,''):closeDir(r);
+      r.at('up').onclick=()=>listDir(r,r.dirParent);
+      r.at('use').onclick=()=>choosePath(r,r.dirPath);
+      r.input.oninput=()=>setValue(r,'deviceId',r.input.value);
+      r.input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();confirmPhone(r);}};
+      const target=r.at('drop');
+      target.ondragover=e=>{e.preventDefault();if(!r.locked){e.dataTransfer.dropEffect='copy';target.classList.add('over');}};
+      target.ondragleave=e=>{if(!target.contains(e.relatedTarget))target.classList.remove('over');};
+      target.ondrop=e=>{e.preventDefault();target.classList.remove('over');if(!r.locked)onDrop(r,e.dataTransfer);};
+      header(r);paintValue(r);return r;
+    }
+    function setValue(r,key,value){
+      if(r.value[key]===value)return;
+      r.previousShare=null;
+      if(key==='deviceId')r.confirmedNotice='';
+      r.value[key]=value;r.dirty=true;r.seq++;revision++;
+      note(r.at('error-text'),'');header(r);editorState(r);
+      if(r.base.draft){pendingDraft(r,'set');flushDraft(r).catch(()=>{});}
+    }
+    function flushDraft(r){
+      if(!r.base.draft||r.saved===r.seq)return Promise.resolve();
+      if(!r.queue){
+        r.queue=(async()=>{
+          while(r.saved!==r.seq){
+            const seq=r.seq,body=Object.assign({id:r.base.id},r.value);
+            r.at('autosave').textContent='正在保存草稿…';
+            try{await write('draft',body);}catch(err){r.at('autosave').textContent='草稿未保存';note(r.at('error-text'),err.message);throw err;}
+            r.saved=seq;
+          }
+          r.dirty=false;pendingDraft(r,'clear');r.at('autosave').textContent='草稿已保存';
+        })().finally(()=>r.queue=null);
+      }
+      return r.queue;
+    }
+    function closeDir(r){r.dirSeq++;r.at('dir').hidden=true;r.at('computer').setAttribute('aria-expanded','false');}
+    function choosePath(r,path){
+      if(r.locked||!path)return;
+      r.epoch++;const existing=folderForPath(path);
+      if(existing&&existing.type!==r.value.type)setValue(r,'type',existing.type);
+      setValue(r,'path',path);closeDir(r);r.at('choices').hidden=true;paintValue(r);r.at('computer').focus();
+    }
+    async function listDir(r,path){
+      const seq=++r.dirSeq;r.epoch++;r.at('choices').hidden=true;
+      const pane=r.at('dir'),list=r.at('dir-list');
+      pane.hidden=false;r.at('computer').setAttribute('aria-expanded','true');
+      r.dirPath='';r.at('up').hidden=true;r.at('use').hidden=true;
+      r.at('crumb').textContent=path||'此电脑';list.replaceChildren(node('p','directory-note','正在读取…'));
+      try{
+        const data=await api('directories',{path:path});
+        if(seq!==r.dirSeq||!r.dom.isConnected)return;
+        r.dirPath=data.path||'';r.dirParent=data.parent||'';
+        r.at('crumb').textContent=r.dirPath||'此电脑';r.at('up').hidden=!r.dirPath;r.at('use').hidden=!r.dirPath;
+        const entries=Array.isArray(data.entries)?data.entries:[];
+        list.replaceChildren();
+        for(const entry of entries){
+          const line=node('div','dir-row'),open=button('','dir-name',()=>listDir(r,entry.path));
+          open.append(node('span','folder-icon'),node('span','',entry.name||entry.path));
+          open.setAttribute('aria-label','打开 '+entry.path);open.title=entry.path;
+          const select=button('选择','text',()=>choosePath(r,entry.path));select.setAttribute('aria-label','选择 '+entry.path);
+          line.append(open,select);list.append(line);
+        }
+        if(!entries.length)list.append(node('p','directory-note',r.dirPath?'没有下级文件夹':'没有可浏览的磁盘'));
+        if(!r.dirPath&&state.folders.length){
+          list.append(node('p','directory-note','已有同步文件夹'));
+          for(const f of state.folders){
+            const el=button('','dir-name',()=>choosePath(r,f.path));
+            el.append(node('span','folder-icon'),node('span','',f.path));list.append(el);
+          }
+        }
+        note(r.at('error-text'),'');
+      }catch(err){
+        if(seq!==r.dirSeq)return;
+        list.replaceChildren(node('p','directory-note',err.message),button('返回此电脑','text',()=>listDir(r,'')));
+      }
+    }
+    function dragPath(text) {
+      for(let s of String(text||'').split(/\r?\n/)){
+        s=s.trim().replace(/^"(.*)"$/,'$1');if(!s||s.startsWith('#'))continue;
+        if(/^file:/i.test(s)){
+          try{
+            const u=new URL(s);if(u.hostname&&u.hostname.toLowerCase()!=='localhost')continue;
+            s=decodeURIComponent(u.pathname).replace(/^\/([a-z]:)/i,'$1');
+          }catch{continue;}
+        }
+        if(/^[a-z]:[\\/]/i.test(s))return s.replace(/\//g,'\\');
+      }
+      return '';
+    }
+    const nativeWeb=window.chrome&&window.chrome.webview;
+    if(nativeWeb)nativeWeb.addEventListener('message',e=>{
+      const msg=e.data;
+      if(!msg||msg.type!=='lingan-directory-drop-result')return;
+      const item=dropRequests.get(msg.requestId);if(!item)return;
+      clearTimeout(item.timer);dropRequests.delete(msg.requestId);
+      if(msg.path)item.resolve(msg.path);else item.reject(Error(msg.error||'请拖入本机文件夹。'));
+    });
+    function nativeDrop(file){
+      return new Promise((resolve,reject)=>{
+        const id='drop-'+(++nextId);
+        const timer=setTimeout(()=>{dropRequests.delete(id);reject(Error('未能读取拖入的目录，请使用「此电脑」。'));},7000);
+        dropRequests.set(id,{resolve,reject,timer});
+        try{nativeWeb.postMessageWithAdditionalObjects({type:'lingan-directory-drop',requestId:id},[file]);}
+        catch(err){clearTimeout(timer);dropRequests.delete(id);reject(err);}
+      });
+    }
+    async function onDrop(r,dt){
+      const epoch=++r.epoch;r.at('choices').hidden=true;note(r.at('error-text'),'');
+      const valid=()=>r.dom.isConnected&&r.epoch===epoch&&!r.locked;
+      try{
+        const files=Array.from(dt.items||[]).filter(i=>i.kind==='file');
+        if(files.length>1)throw Error('一次只能选择一个文件夹。');
+        const item=files[0],file=item?item.getAsFile():null;
+        const entry=item&&item.webkitGetAsEntry?item.webkitGetAsEntry():null;
+        const textPath=dragPath(dt.getData('text/uri-list'))||dragPath(dt.getData('text/plain'));
+        if(entry&&!entry.isDirectory)throw Error('请拖入文件夹。');
+        if(file&&nativeWeb&&typeof nativeWeb.postMessageWithAdditionalObjects==='function'){
+          const actual=await nativeDrop(file);if(valid())choosePath(r,actual);return;
+        }
+        if(textPath){
+          const result=await api('drop',{path:textPath});
+          if(!result.path)throw Error('无法读取这个目录，请使用「此电脑」。');
+          if(valid())choosePath(r,result.path);return;
+        }
+        const name=entry&&entry.name||file&&file.name;
+        if(!name)throw Error('无法识别目录，请使用「此电脑」。');
+        const result=await api('drop',{name:name});if(!valid())return;
+        const box=r.at('choices'),candidates=(result.candidates||[]).filter(Boolean);
+        if(!candidates.length)throw Error('浏览器没有提供目录路径，请从「此电脑」选择。');
+        box.hidden=false;box.replaceChildren(node('p','hint','请确认拖入的文件夹'));
+        for(const p of candidates)box.append(button(p,'text',()=>choosePath(r,p)));
+      }catch(err){if(valid())note(r.at('error-text'),err.message);}
+    }
+    function reconcile(){
+      const items=(state.drafts||[]).map(draftRecord);
+      for(const f of state.folders){
+        const peers=others(f);
+        if(!peers.length){
+          const empty=sharedRecord(f,'');
+          if(empty.title||!items.some(i=>i.draft&&!i.deviceId&&samePath(i.path,f.path)))items.push(empty);
+        }
+        for(const id of peers)items.push(sharedRecord(f,id));
+      }
+      const seen=new Set();
+      for(const item of items){
+        seen.add(item.key);let r=rows.get(item.key);
+        if(!r){
+          r=createRow(item);rows.set(item.key,r);$('links').append(r.dom);
+          const pending=item.draft&&pendingDraft(r,'get');
+          if(pending&&typeof pending.path==='string'&&typeof pending.deviceId==='string'&&modeNames[pending.type]){
+            r.value={path:pending.path,deviceId:pending.deviceId,type:pending.type};
+            r.dirty=true;r.seq++;
+            paintValue(r);header(r);flushDraft(r).catch(()=>{});
+          }
+          continue;
+        }
+        r.base=item;header(r);
+        if(!r.dirty&&!r.locked&&!r.queue){
+          const changed=item.path!==r.value.path||item.type!==r.value.type||item.deviceId!==r.value.deviceId;
+          if(changed){
+            r.value={path:item.path,type:item.type,deviceId:item.deviceId};
+            paintValue(r);
+          }
+        }
+        editorState(r);
+      }
+      for(const [key,move] of relocation){
+        const item=items.find(move.match);
+        if(!item)continue;
+        const current=rows.get(item.key);
+        if(current!==move.row && move.row.dom.isConnected){
+          move.row.dom.before(current.dom);
+          current.confirmedNotice=move.row.confirmedNotice;editorState(current);
+        }
+        relocation.delete(key);
+      }
+      for(const [key,r] of rows){
+        if(!seen.has(key)&&!r.locked&&!r.queue){
+          if(r.dirty||r.titleEditing){note(r.at('error-text'),'这条链接已在其他窗口变更，请刷新页面查看。');continue;}
+          r.dom.remove();rows.delete(key);
+        }
+      }
+      $('empty').textContent='还没有同步链接';$('empty').hidden=rows.size>0;
+    }
+    async function refresh(){
+      if(requests)return;
+      const snapshot=revision,seq=++refreshSeq;
+      try{
+        const data=await api('state');if(snapshot!==revision||seq!==refreshSeq)return;
+        state={enabled:data.enabled!==false,localId:data.localId||'',pairLink:data.pairLink||'',folders:data.folders||[],hiddenFolders:data.hiddenFolders||[],devices:(data.devices||[]).filter(d=>d.id&&d.id!==data.localId),drafts:data.drafts||[]};
+        serverReady=true;online=state.enabled&&!!state.localId&&!data.error;$('computer-id').textContent=state.localId||'暂未获取';
+        $('copy-id').disabled=!state.localId;$('copy-pair').hidden=!state.pairLink;
+        $('connection-switch').setAttribute('aria-checked',String(state.enabled));
+        $('service').textContent=!state.enabled?'已关闭':online?'同步服务已就绪':'等待同步服务';
+        $('service').className='status '+(!state.enabled?'':online?'ok':'progress');
+        if(data.error){note($('alert'),data.error);$('alert').dataset.network='yes';}
+        else if($('alert').dataset.network==='yes'){note($('alert'),'');delete $('alert').dataset.network;}
+        reconcile();
+      }catch(err){
+        if(snapshot!==revision||seq!==refreshSeq)return;
+        serverReady=false;online=false;$('service').textContent='同步服务未连接';$('service').className='status error';
+        note($('alert'),err.message);$('alert').dataset.network='yes';
+        rows.forEach(editorState);
+      }finally{$('add').disabled=creating||!serverReady;$('connection-switch').disabled=changingConnection||!serverReady;}
+    }
+    async function toggleConnection(){
+      if(changingConnection||!serverReady)return;
+      const enabled=!state.enabled;
+      changingConnection=true;$('connection-switch').disabled=true;
+      $('service').textContent=enabled?'正在开启…':'正在关闭…';
+      try{await write('connection',{enabled});}
+      catch(err){note($('alert'),err.message);}
+      finally{changingConnection=false;await refresh();$('connection-switch').disabled=!serverReady;}
+    }
+    async function createDraft(){
+      if(creating||!serverReady)return;creating=true;$('add').disabled=true;
+      try{
+        const value={path:'',deviceId:'',type:'sendreceive'};
+        const result=await write('draft',value);if(!result.id)throw Error('同步服务没有返回草稿标识。');
+        const item=draftRecord(Object.assign({id:result.id},value));
+        if(!rows.has(item.key)){
+          const r=createRow(item);rows.set(item.key,r);$('links').prepend(r.dom);r.at('name').focus();
+        }
+        $('empty').hidden=true;note($('alert'),'');
+      }catch(err){delete $('alert').dataset.network;note($('alert'),err.message);}
+      finally{creating=false;$('add').disabled=!serverReady;refresh();}
+    }
+    async function discard(r){
+      if(!r.base.draft||r.locked)return;
+      r.locked=true;editorState(r);
+      try{
+        if(r.titleSave)await r.titleSave;
+        if(r.queue)await r.queue.catch(()=>{});
+        await write('discard',{id:r.base.id});pendingDraft(r,'clear');r.dom.remove();rows.delete(r.base.key);$('add').focus();
+      }catch(err){note(r.at('error-text'),err.message);}
+      finally{r.locked=false;editorState(r);refresh();}
+    }
+    async function removeLink(r){
+      if(r.base.draft||!r.askRemove||r.locked||!online)return;
+      const b=r.base;
+      r.locked=true;editorState(r);note(r.at('remove-error'),'');
+      try{
+        if(r.titleSave)await r.titleSave;
+        await write('remove-link',{folderId:b.folderId,deviceId:b.oldDeviceId});
+        relocation.delete(b.key);rows.delete(b.key);r.dom.remove();$('add').focus();
+      }catch(err){note(r.at('remove-error'),err.message);}
+      finally{r.locked=false;editorState(r);refresh();}
+    }
+    async function confirmPhone(r,resumePrevious=false){
+      if(r.locked||!online||!r.value.deviceId.trim())return;
+      const id=normalizedId(r.value.deviceId);
+      if(!id||id===normalizedId(state.localId)){
+        note(r.at('error-text'),id?'请输入手机的设备 ID。':'请粘贴完整的手机设备 ID。');r.input.focus();return;
+      }
+      const share=shareRequest(r,id), requestKey=JSON.stringify(share);
+      if(resumePrevious && r.previousShare!==requestKey)return;
+      if(r.previousShare && !resumePrevious)return;
+      r.locked=true;r.epoch++;editorState(r);note(r.at('error-text'),'');
+      try{
+        if(!await commitTitle(r,false))return;
+        if(r.base.draft)await flushDraft(r);
+        if(r.base.draft&&!r.value.path){
+          const out=await write('pair-phone',{draftId:r.base.id,deviceId:id});
+          r.value.deviceId=out.deviceId||id;r.base.pairedDeviceId=r.value.deviceId;r.confirmedNotice=id;
+          r.dirty=false;pendingDraft(r,'clear');paintValue(r);
+        }else{
+          const out=await write('save-link',Object.assign(share,{resumePrevious}));
+          r.previousShare=null;
+          r.dirty=false;r.confirmedNotice=id;
+          if(r.base.draft)pendingDraft(r,'clear');
+          preservePosition(r,item=>!item.draft&&item.folderId===out.folderId&&item.oldDeviceId===id);
+        }
+      }catch(err){
+        r.previousShare=err.code==='confirm-previous-share'?requestKey:null;
+        note(r.at('error-text'),err.message);
+      }
+      finally{r.locked=false;editorState(r);refresh();}
+    }
+    async function unpairPhone(r){
+      if(r.locked||!serverReady)return;
+      const id=configuredId(r);
+      if(!id){setValue(r,'deviceId','');paintValue(r);r.input.focus();return;}
+      const base=r.base;
+      if(!online&&!base.draft)return;
+      r.locked=true;r.epoch++;editorState(r);note(r.at('error-text'),'');
+      try{
+        if(!await commitTitle(r,false))return;
+        if(base.draft)await flushDraft(r);
+        await write('unpair-phone',{folderId:base.folderId,deviceId:id,draftId:base.id});
+        r.dirty=false;r.confirmedNotice='';
+        if(base.draft){
+          base.pairedDeviceId='';r.value.deviceId='';pendingDraft(r,'clear');paintValue(r);
+        }else{
+          const keepDraft=others(base.folder).length>1;
+          preservePosition(r,item=>samePath(item.path,base.path)&&!item.deviceId&&(keepDraft?item.draft:!item.draft));
+        }
+      }catch(err){note(r.at('error-text'),err.message);}
+      finally{r.locked=false;editorState(r);refresh();}
+    }
+    const relocation=new Map();
+    function preservePosition(r,match){
+      relocation.set(r.base.key,{row:r,match});
+    }
+    async function pause(r){
+      if(r.locked||r.base.draft||!online)return;
+      r.locked=true;editorState(r);
+      try{await write('pause',{folderId:r.base.folderId,paused:!r.base.folder.paused});note(r.at('error-text'),'');}
+      catch(err){note(r.at('error-text'),err.message);}
+      finally{r.locked=false;editorState(r);refresh();}
+    }
+    function copyControl(button,getValue,inlineTarget){
+      const label=button.textContent;let timer;
+      button.onclick=async()=>{
+        const text=getValue();if(!text)return;
+        $('copy-fallback').hidden=true;
+        try{await navigator.clipboard.writeText(text);button.textContent='已复制';}
+        catch{const target=inlineTarget||$('copy-fallback');target.textContent=text;target.hidden=false;target.focus();
+          const range=document.createRange();range.selectNodeContents(target);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);button.textContent='已选中，请手动复制';}
+        clearTimeout(timer);timer=setTimeout(()=>button.textContent=label,2400);
+      };
+    }
+    copyControl($('copy-id'),()=>state.localId);copyControl($('copy-pair'),()=>state.pairLink);
+    $('connection-switch').onclick=toggleConnection;
+    $('add').onclick=createDraft;
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+    refresh();setInterval(()=>{if(!document.hidden)refresh();},4000);
+  </script>
+</body>
+</html>
+
